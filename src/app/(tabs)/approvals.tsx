@@ -1,10 +1,315 @@
-import { AppBar, Empty, Screen } from '@/ui/components';
+import { useEffect, useMemo, useState } from 'react';
+import { View } from 'react-native';
+import { router } from 'expo-router';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  INBOX_LABEL,
+  INBOX_TONE,
+  approveRequest,
+  decisionProblem,
+  discardPriceBatch,
+  getInbox,
+  inboxAmount,
+  invalidateAfterDecision,
+  rejectRequest,
+  rejectStockRepair,
+  reviewRoute,
+  type ApprovalStatus,
+  type InboxFilter,
+  type InboxItem,
+} from '@/api/approvals';
+import { ago, rs, toNumber } from '@/lib/format';
+import { Button, Card, Chip, ChipRow, Empty, ErrorState, IconButton, Loading, MeButton, Pill, Row, Screen, Sheet, Stack } from '@/ui/components';
+import { T } from '@/ui/Text';
+import { colors, fonts } from '@/ui/theme';
+import { RejectSheet } from '@/ui/DecisionSheets';
 
-// TODO: built from the design canvas screen "Approvals".
-export default function Placeholder() {
+const FILTERS: { key: InboxFilter; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'refund', label: 'Refunds' },
+  { key: 'discount', label: 'Discounts' },
+  { key: 'price', label: 'Prices' },
+  { key: 'stock', label: 'Stock' },
+  { key: 'points', label: 'Points' },
+];
+
+type Decided = { item: InboxItem; index: number; status: ApprovalStatus; message: string };
+const keyOf = (it: InboxItem) => `${it.source}:${it.id}`;
+/** Requests whose amount is rupees paid or given away (the "in total" of the summary line). */
+const isRupeeRequest = (it: InboxItem) => it.source === 'approval' && it.kind !== 'points' && it.amount !== null;
+
+function meta(it: InboxItem): string {
+  switch (it.kind) {
+    case 'refund':
+      return `Asked by ${it.askedBy} · refunds need owner approval`;
+    case 'discount':
+    case 'phone_order':
+      return `Asked by ${it.askedBy} · above their role’s discount limit`;
+    case 'points':
+      return `Asked by ${it.askedBy} · above their role’s points limit`;
+    case 'writeoff':
+      return `Asked by ${it.askedBy} · write-offs need owner approval`;
+    case 'price':
+      return `Made by ${it.askedBy} · preview, apply and undo in the portal`;
+    case 'stock':
+      return `Proposed by ${it.askedBy} with its evidence`;
+  }
+}
+
+/** "Reject refund of Rs 1,180?", "Reject 750 points?", "Discard this price batch?" */
+function rejectTitle(it: InboxItem): string {
+  if (it.source === 'price_batch') return 'Discard this price batch?';
+  if (it.source === 'stock_repair') return `Reject the stock fix for ${it.title.split(' · ')[0]}?`;
+  if (it.kind === 'points') return `Reject ${inboxAmount(it).replace(' pts', ' points')}?`;
+  return `Reject ${INBOX_LABEL[it.kind].toLowerCase()} of ${inboxAmount(it).replace(/ off$/, '')}?`;
+}
+
+function rejectSub(it: InboxItem): string {
+  if (it.source === 'price_batch') return `No price changes. ${it.askedBy} can make a new batch.`;
+  if (it.source === 'stock_repair') return 'Stock stays as it is. It is not proposed again unless what is found changes.';
+  return `Nothing is done. ${it.askedBy} sees your note.`;
+}
+
+export default function ApprovalsScreen() {
+  const qc = useQueryClient();
+  const [filter, setFilter] = useState<InboxFilter>('all');
+  const [decided, setDecided] = useState<Record<string, Decided>>({});
+  const [confirm, setConfirm] = useState<InboxItem | null>(null);
+  const [rejectFor, setRejectFor] = useState<InboxItem | null>(null);
+  const [rejectError, setRejectError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const q = useInfiniteQuery({
+    queryKey: ['inbox', filter],
+    queryFn: ({ pageParam }) => getInbox(filter, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => {
+      const n = pages.reduce((a, p) => a + p.rows.length, 0);
+      return n < last.total && last.rows.length > 0 ? n : undefined;
+    },
+  });
+
+  const first = q.data?.pages[0];
+  const fetched = useMemo(() => q.data?.pages.flatMap((p) => p.rows) ?? [], [q.data]);
+
+  // the rows as shown: fetched ones, with the cards decided here kept in place (no longer in Growtize's list)
+  const rows = useMemo(() => {
+    const out = fetched.filter((it) => !decided[keyOf(it)]).map((it) => ({ it, done: undefined as Decided | undefined }));
+    const mine = Object.values(decided)
+      .filter((d) => filter === 'all' || d.item.kind === filter)
+      .sort((a, b) => a.index - b.index);
+    for (const d of mine) out.splice(Math.min(d.index, out.length), 0, { it: d.item, done: d });
+    return out;
+  }, [fetched, decided, filter]);
+
+  // Growtize sends only each filter's total, so a chip shows its count once that filter has been loaded; the summary
+  // line comes from "All" (oldest asked first, so its first card is the oldest; the rupees once every card is loaded)
+  const [known, setKnown] = useState<Partial<Record<InboxFilter, number>>>({});
+  const [summaryOf, setSummaryOf] = useState<{ total: number; rupees: number | null; oldestAt: string | null } | null>(null);
+  useEffect(() => {
+    if (!first) return;
+    setKnown((k) => (k[filter] === first.total ? k : { ...k, [filter]: first.total }));
+    if (filter === 'all') {
+      const rupees = fetched.length >= first.total ? fetched.filter(isRupeeRequest).reduce((a, it) => a + toNumber(it.amount), 0) : null;
+      setSummaryOf({ total: first.total, rupees, oldestAt: fetched[0]?.askedAt ?? null });
+    }
+  }, [first, fetched, filter]);
+
+  const remember = (it: InboxItem, status: ApprovalStatus, message: string) => {
+    const index = rows.findIndex((r) => keyOf(r.it) === keyOf(it));
+    setDecided((d) => ({ ...d, [keyOf(it)]: { item: it, index: index < 0 ? 0 : index, status, message } }));
+    // the other filters' counts are out of date now; this one reloads
+    setKnown({});
+    setSummaryOf((s) => (s ? { ...s, total: Math.max(0, s.total - 1), rupees: s.rupees === null || !isRupeeRequest(it) ? s.rupees : s.rupees - toNumber(it.amount) } : s));
+  };
+
+  const onProblem = (e: unknown) => {
+    const p = decisionProblem(e);
+    setProblem(p.text);
+    if (p.reload) void q.refetch();
+    return p;
+  };
+
+  const approve = useMutation({
+    mutationFn: (it: InboxItem) => approveRequest(it.id, it.version),
+    onMutate: () => setProblem(null),
+    onSuccess: (d, it) => {
+      setConfirm(null);
+      remember(it, d.status, d.message);
+      invalidateAfterDecision(qc);
+    },
+    onError: (e) => {
+      setConfirm(null);
+      onProblem(e);
+    },
+  });
+
+  const reject = useMutation({
+    mutationFn: async ({ it, note }: { it: InboxItem; note: string }) => {
+      if (it.source === 'price_batch') await discardPriceBatch(it.id, it.version);
+      else if (it.source === 'stock_repair') await rejectStockRepair(it.id, it.version, note || null);
+      else await rejectRequest(it.id, it.version, note);
+    },
+    onMutate: () => {
+      setProblem(null);
+      setRejectError(null);
+    },
+    onSuccess: (_d, { it }) => {
+      setRejectFor(null);
+      remember(it, 'rejected', '');
+      invalidateAfterDecision(qc);
+    },
+    onError: (e) => {
+      const p = decisionProblem(e);
+      if (p.reload) {
+        setRejectFor(null);
+        onProblem(e);
+      } else setRejectError(p.text);
+    },
+  });
+
+  const oldest = summaryOf?.oldestAt ? ago(summaryOf.oldestAt).replace(/ ago$/, '') : null;
+  const summary = !summaryOf
+    ? ''
+    : [`${summaryOf.total} waiting`, summaryOf.rupees !== null && summaryOf.total ? `${rs(summaryOf.rupees)} in total` : null, oldest && summaryOf.total ? `oldest ${oldest}` : null].filter(Boolean).join(' · ');
+
+  const header = (
+    <View style={{ backgroundColor: colors.bg, flexDirection: 'row', alignItems: 'flex-start', paddingTop: 16, paddingLeft: 16, paddingRight: 8, gap: 8 }}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <T v="h1" accessibilityRole="header" style={{ fontSize: 28, lineHeight: 34 }}>Approvals</T>
+        {summary ? <T v="sm" muted num>{summary}</T> : null}
+      </View>
+      <IconButton icon="history" label="Approval history" onPress={() => router.push('/approvals/history')} />
+      <MeButton />
+    </View>
+  );
+
   return (
-    <Screen header={<AppBar title="Approvals" back={false} avatar />}>
-      <Empty title="Approvals" detail="This screen is being built." />
+    <Screen
+      header={header}
+      padded={false}
+      refreshing={q.isRefetching && !q.isFetchingNextPage}
+      onRefresh={() => {
+        setDecided({});
+        setKnown({});
+        setProblem(null);
+        void q.refetch();
+      }}
+    >
+      <ChipRow>
+        {FILTERS.map((f) => (
+          <Chip key={f.key} label={f.label} count={known[f.key]} on={filter === f.key} onPress={() => setFilter(f.key)} />
+        ))}
+      </ChipRow>
+
+      <Stack gap={10} style={{ paddingHorizontal: 16 }}>
+        {problem ? (
+          <Card kind="amber" tight>
+            <T v="sm" color="#3D2A05" accessibilityRole="alert">{problem}</T>
+          </Card>
+        ) : null}
+        {q.isPending ? <Loading /> : null}
+        {q.isError && !q.data ? <ErrorState error={q.error} onRetry={() => void q.refetch()} /> : null}
+        {q.isSuccess && rows.length === 0 ? (
+          <Empty
+            title={filter === 'all' ? 'Nothing waiting for you' : `No ${FILTERS.find((f) => f.key === filter)?.label.toLowerCase()} waiting`}
+            detail="New requests show here as soon as someone asks."
+          />
+        ) : null}
+
+        {rows.map(({ it, done }) => (
+          <InboxCard
+            key={keyOf(it)}
+            it={it}
+            done={done}
+            busy={approve.isPending && approve.variables?.id === it.id && approve.variables.source === it.source}
+            onApprove={() => setConfirm(it)}
+            onReject={() => {
+              setRejectError(null);
+              setRejectFor(it);
+            }}
+          />
+        ))}
+
+        {q.hasNextPage ? <Button title="Show more" kind="secondary" busy={q.isFetchingNextPage} onPress={() => void q.fetchNextPage()} /> : null}
+
+        {q.isSuccess ? (
+          <T v="xs" muted style={{ marginTop: 4, marginHorizontal: 2 }}>
+            Approving runs the action as the person who asked. If the order changed since they asked, the request expires instead. Approving and rejecting ask for your fingerprint.
+          </T>
+        ) : null}
+      </Stack>
+
+      <Sheet visible={confirm !== null} onClose={() => (approve.isPending ? undefined : setConfirm(null))} label="Confirm approval">
+        {confirm ? (
+          <>
+            <Stack gap={4}>
+              <T v="h2" style={{ fontSize: 20, lineHeight: 26 }}>{`Approve ${INBOX_LABEL[confirm.kind].toLowerCase()} of ${inboxAmount(confirm).replace(/ off$/, '').replace(' pts', ' points')}?`}</T>
+              <T v="sm" muted>{`${confirm.title} · ${confirm.store} · asked by ${confirm.askedBy}`}</T>
+            </Stack>
+            <T v="sm" color={colors.fg2}>{`“${confirm.reason}”`}</T>
+            <T v="xs" muted>{`It runs as they asked, straight away${confirm.needsFingerprint ? ', after your fingerprint' : ''}. It cannot be undone from the phone.`}</T>
+            <Row gap={8}>
+              <Button title="Cancel" kind="secondary" flex={1} disabled={approve.isPending} onPress={() => setConfirm(null)} />
+              <Button title="Approve" flex={1} busy={approve.isPending} onPress={() => approve.mutate(confirm)} />
+            </Row>
+          </>
+        ) : null}
+      </Sheet>
+
+      {rejectFor ? (
+        <RejectSheet
+          visible
+          onClose={() => setRejectFor(null)}
+          title={rejectTitle(rejectFor)}
+          sub={rejectSub(rejectFor)}
+          kind={rejectFor.kind}
+          note={rejectFor.source === 'price_batch' ? 'none' : rejectFor.source === 'stock_repair' ? 'optional' : 'required'}
+          confirmLabel={rejectFor.source === 'price_batch' ? 'Discard' : 'Reject'}
+          busy={reject.isPending}
+          error={rejectError}
+          onReject={(note) => reject.mutate({ it: rejectFor, note })}
+        />
+      ) : null}
     </Screen>
+  );
+}
+
+function InboxCard({ it, done, busy, onApprove, onReject }: { it: InboxItem; done?: Decided; busy: boolean; onApprove: () => void; onReject: () => void }) {
+  const review = reviewRoute(it);
+  const doneText = !done
+    ? ''
+    : done.status === 'approved'
+      ? it.source === 'approval'
+        ? 'Approved just now · done as asked'
+        : 'Approved just now'
+      : done.status === 'expired'
+        ? `Expired · ${done.message || 'it changed since it was asked, so nothing was done'}`
+        : 'Rejected just now · nothing was changed';
+  const doneTone = done?.status === 'approved' ? colors.ok : done?.status === 'expired' ? colors.warn : colors.bad;
+  return (
+    <Card style={done ? { opacity: 0.7 } : undefined}>
+      <Row between>
+        <Row gap={6} style={{ flexShrink: 1 }}>
+          <Pill tone={INBOX_TONE[it.kind]}>{INBOX_LABEL[it.kind]}</Pill>
+          <T v="xs" muted numberOfLines={1} style={{ flexShrink: 1 }}>{it.store}</T>
+        </Row>
+        <T v="xs" muted>{ago(it.askedAt)}</T>
+      </Row>
+      <Row between top gap={12}>
+        <T v="body" b style={{ flex: 1, fontSize: 15 }}>{it.title}</T>
+        <T v="body" num style={{ fontFamily: fonts.display, fontSize: 17, lineHeight: 22 }}>{inboxAmount(it)}</T>
+      </Row>
+      {it.reason ? <T v="sm" color={colors.fg2}>{it.reason}</T> : null}
+      <T v="xs" muted>{meta(it)}</T>
+      {done ? (
+        <T v="sm" b color={doneTone} accessibilityLiveRegion="polite">{doneText}</T>
+      ) : (
+        <Row gap={8} style={{ marginTop: 2 }}>
+          <Button title="Reject" kind="secondary" flex={1} disabled={busy} onPress={onReject} />
+          {review ? <Button title="Review" flex={1} onPress={() => router.push(review)} /> : <Button title="Approve" flex={1} busy={busy} onPress={onApprove} />}
+        </Row>
+      )}
+    </Card>
   );
 }
