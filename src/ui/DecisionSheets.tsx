@@ -1,32 +1,10 @@
-import { useEffect, useState } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
-import {
-  ACTION_SHORT,
-  ACTION_TONE,
-  actionKind,
-  approvalAmount,
-  approvalRef,
-  approveRequest,
-  decisionProblem,
-  getApproval,
-  invalidateAfterDecision,
-  reasonNote,
-  rejectReasons,
-  rejectRequest,
-  type ApprovalAction,
-  type ApprovalDecision,
-  type ApprovalRow,
-  type Inbox,
-  type InboxKind,
-} from '@/api/approvals';
-import { getOrder, paymentLabel, stateLabel, type OrderPage } from '@/api/orders';
-import { ago, date, dateTime, rs, toNumber } from '@/lib/format';
-import { AppBar, Button, Card, Chip, Divider, Empty, ErrorState, KV, Loading, Pill, Row, Screen, Sheet, Stack } from '@/ui/components';
+import { useState } from 'react';
+import { TextInput, View } from 'react-native';
+import { reasonNote, rejectReasons, type ApprovalRow, type InboxKind } from '@/api/approvals';
+import { Button, Chip, Row, Sheet, Stack } from '@/ui/components';
 import { Icon } from '@/ui/Icon';
 import { T } from '@/ui/Text';
-import { colors, fonts, radius, TOUCH, type Tone } from '@/ui/theme';
+import { colors, fonts, radius, type Tone } from '@/ui/theme';
 
 
 export const STATUS_LABEL: Record<ApprovalRow['status'], string> = { pending: 'Waiting', approved: 'Approved', rejected: 'Rejected', expired: 'Expired' };
@@ -52,12 +30,15 @@ export function RejectSheet({ visible, onClose, title, sub, kind, note, busy, er
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [text, setText] = useState('');
-  useEffect(() => {
+  // Start with an empty note each time the sheet opens (adjusted during render, not in an effect).
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
     if (visible) {
       setPicked(null);
       setText('');
     }
-  }, [visible]);
+  }
   const trimmed = text.trim();
   const can = note !== 'required' || trimmed.length > 0;
   return (

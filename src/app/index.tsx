@@ -1,11 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, Image, View } from 'react-native';
 import { T } from '@/ui/Text';
 import { colors } from '@/ui/theme';
 
 /** Shown while the app reads the stored session (status "booting"); the AuthGate moves on from here. */
 export default function Splash() {
-  const x = useRef(new Animated.Value(0)).current;
+  const [x] = useState(() => new Animated.Value(0));
   useEffect(() => {
     const loop = Animated.loop(Animated.timing(x, { toValue: 1, duration: 1100, useNativeDriver: true }));
     loop.start();

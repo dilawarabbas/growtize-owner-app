@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import type { ParcelStatus } from '@/api/couriers';
 import { Overview } from '@/features/couriers/Overview';
@@ -24,12 +24,15 @@ export default function CouriersScreen() {
   const [tab, setTab] = useState<CouriersTab>(isTab(params.tab) ? params.tab : 'overview');
   const [preset, setPreset] = useState<ParcelPreset | null>(() => presetFrom(params.status, params.courier));
 
-  // a link into an already open Couriers tab (Today → Payments, Apply outcomes → Parcels)
-  useEffect(() => {
+  // a link into an already open Couriers tab (Today → Payments, Apply outcomes → Parcels): follow the new params,
+  // adjusted during render when they change (react.dev: "adjusting state when a prop changes")
+  const [seen, setSeen] = useState({ tab: params.tab, status: params.status, courier: params.courier });
+  if (seen.tab !== params.tab || seen.status !== params.status || seen.courier !== params.courier) {
+    setSeen({ tab: params.tab, status: params.status, courier: params.courier });
     if (isTab(params.tab)) setTab(params.tab);
     const p = presetFrom(params.status, params.courier);
     if (p) setPreset(p);
-  }, [params.tab, params.status, params.courier]);
+  }
 
   const choose = useCallback((k: CouriersTab) => {
     setTab(k);

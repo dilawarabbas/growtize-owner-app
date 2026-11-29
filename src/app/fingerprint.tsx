@@ -24,14 +24,17 @@ export default function FingerprintSetup() {
     return r.ok;
   }, []);
 
-  // check now, and again when the person comes back from Android settings
+  // check now, and again when the person comes back from Android settings (the state is set when the answer arrives)
   useEffect(() => {
-    void check();
+    const recheck = () => {
+      void fingerprintAvailable().then((r) => setMissing(r.ok ? null : r.why));
+    };
+    recheck();
     const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active') void check();
+      if (s === 'active') recheck();
     });
     return () => sub.remove();
-  }, [check]);
+  }, []);
 
   const turnOn = async () => {
     setBusy(true);

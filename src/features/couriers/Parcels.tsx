@@ -28,11 +28,15 @@ export function Parcels({ header, preset }: { header: (sub: string) => ReactNode
   const [codUnpaid, setCodUnpaid] = useState(false);
   const [sheet, setSheet] = useState<null | 'courier' | 'city' | 'store'>(null);
 
-  useEffect(() => {
-    if (!preset) return;
-    setStatus(preset.status);
-    setCourier(preset.courier);
-  }, [preset]);
+  // a new preset (a repeat one too: it is a new object) replaces the status and courier filters
+  const [seenPreset, setSeenPreset] = useState(preset);
+  if (preset !== seenPreset) {
+    setSeenPreset(preset);
+    if (preset) {
+      setStatus(preset.status);
+      setCourier(preset.courier);
+    }
+  }
 
   // search as the owner types, once they pause
   useEffect(() => {
@@ -53,9 +57,9 @@ export function Parcels({ header, preset }: { header: (sub: string) => ReactNode
   });
   const accounts = useQuery({ queryKey: ['courier-accounts'], queryFn: getCourierAccounts, staleTime: 3600_000 });
 
-  const pages = list.data?.pages ?? [];
-  const rows = useMemo(() => pages.flatMap((p) => p.rows), [pages]);
-  const first = pages[0];
+  const pages = list.data?.pages;
+  const rows = useMemo(() => pages?.flatMap((p) => p.rows) ?? [], [pages]);
+  const first = pages?.[0];
   const counts = first?.counts;
   const all = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : undefined;
   const courierName = courier === null ? null : (accounts.data?.find((a) => a.id === courier)?.name ?? `Courier ${courier}`);
@@ -146,9 +150,12 @@ export function Parcels({ header, preset }: { header: (sub: string) => ReactNode
 
 function CitySheet({ visible, value, onClose, onPick }: { visible: boolean; value: string | null; onClose: () => void; onPick: (c: string | null) => void }) {
   const [draft, setDraft] = useState(value ?? '');
-  useEffect(() => {
+  // while open, the draft starts from the current city each time the sheet opens or the city changes
+  const [seen, setSeen] = useState({ visible, value });
+  if (seen.visible !== visible || seen.value !== value) {
+    setSeen({ visible, value });
     if (visible) setDraft(value ?? '');
-  }, [visible, value]);
+  }
   return (
     <Sheet visible={visible} onClose={onClose} label="Filter by city">
       <T v="h2">City</T>

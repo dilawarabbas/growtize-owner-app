@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -106,14 +106,18 @@ export default function ApprovalsScreen() {
   // line comes from "All" (oldest asked first, so its first card is the oldest; the rupees once every card is loaded)
   const [known, setKnown] = useState<Partial<Record<InboxFilter, number>>>({});
   const [summaryOf, setSummaryOf] = useState<{ total: number; rupees: number | null; oldestAt: string | null } | null>(null);
-  useEffect(() => {
-    if (!first) return;
-    setKnown((k) => (k[filter] === first.total ? k : { ...k, [filter]: first.total }));
-    if (filter === 'all') {
-      const rupees = fetched.length >= first.total ? fetched.filter(isRupeeRequest).reduce((a, it) => a + toNumber(it.amount), 0) : null;
-      setSummaryOf({ total: first.total, rupees, oldestAt: fetched[0]?.askedAt ?? null });
+  // updated during render whenever the loaded page or the filter changes (react.dev: "adjusting state when a prop changes")
+  const [seen, setSeen] = useState<{ first: typeof first; fetched: InboxItem[]; filter: InboxFilter } | null>(null);
+  if (seen === null || seen.first !== first || seen.fetched !== fetched || seen.filter !== filter) {
+    setSeen({ first, fetched, filter });
+    if (first) {
+      setKnown((k) => (k[filter] === first.total ? k : { ...k, [filter]: first.total }));
+      if (filter === 'all') {
+        const rupees = fetched.length >= first.total ? fetched.filter(isRupeeRequest).reduce((a, it) => a + toNumber(it.amount), 0) : null;
+        setSummaryOf({ total: first.total, rupees, oldestAt: fetched[0]?.askedAt ?? null });
+      }
     }
-  }, [first, fetched, filter]);
+  }
 
   const remember = (it: InboxItem, status: ApprovalStatus, message: string) => {
     const index = rows.findIndex((r) => keyOf(r.it) === keyOf(it));

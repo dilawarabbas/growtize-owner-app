@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,13 +23,12 @@ export default function PaymentScreen() {
   const [askedOpen, setAskedOpen] = useState(params.receive === '1');
   const [allOrders, setAllOrders] = useState(false);
 
-  // ?receive=1 (the list's "Mark as received") opens the sheet as soon as the payment is loaded
-  useEffect(() => {
-    if (askedOpen && q.data) {
-      if (q.data.status !== 'received') setSheet(true);
-      setAskedOpen(false);
-    }
-  }, [askedOpen, q.data]);
+  // ?receive=1 (the list's "Mark as received") opens the sheet as soon as the payment is loaded (set during render,
+  // once: askedOpen starts from the param and is cleared here)
+  if (askedOpen && q.data) {
+    if (q.data.status !== 'received') setSheet(true);
+    setAskedOpen(false);
+  }
 
   const d = q.data;
   const title = d ? `${d.courier} · cheque ${d.chequeNo}` : 'Courier payment';
@@ -145,9 +144,8 @@ function ReceiveSheet({ p, visible, onClose }: { p: CourierPaymentDetail; visibl
   const [ref, setRef] = useState('');
   const [done, setDone] = useState<CourierPayment | null>(null);
 
-  useEffect(() => {
-    if (bank === null && banks.data?.[0]) setBank(banks.data[0].id);
-  }, [banks.data, bank]);
+  // the first bank account is picked once the list loads (set during render; a picked account is never cleared)
+  if (bank === null && banks.data?.[0]) setBank(banks.data[0].id);
 
   const paisa = toPaisa(amount);
   const expected = decToPaisa(p.amount);

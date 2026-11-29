@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import {
@@ -12,21 +12,17 @@ import {
   decisionProblem,
   getApproval,
   invalidateAfterDecision,
-  reasonNote,
-  rejectReasons,
   rejectRequest,
   type ApprovalAction,
   type ApprovalDecision,
   type ApprovalRow,
   type Inbox,
-  type InboxKind,
 } from '@/api/approvals';
 import { getOrder, paymentLabel, stateLabel, type OrderPage } from '@/api/orders';
 import { ago, date, dateTime, rs, toNumber } from '@/lib/format';
-import { AppBar, Button, Card, Chip, Divider, Empty, ErrorState, KV, Loading, Pill, Row, Screen, Sheet, Stack } from '@/ui/components';
-import { Icon } from '@/ui/Icon';
+import { AppBar, Button, Card, Divider, Empty, ErrorState, KV, Loading, Pill, Row, Screen } from '@/ui/components';
 import { T } from '@/ui/Text';
-import { colors, fonts, radius, TOUCH, type Tone } from '@/ui/theme';
+import { colors, TOUCH } from '@/ui/theme';
 import { RejectSheet, ResultSheet, STATUS_LABEL, STATUS_TONE } from '@/ui/DecisionSheets';
 
 /** Why each kind of request reached the owner (the card's right-hand note). */

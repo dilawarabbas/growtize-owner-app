@@ -129,7 +129,7 @@ function OrderBody({ o, events, eventsFailed }: { o: OrderPage; events: { status
             </Row>
           ) : null}
         </Row>
-        <T v="xs" muted>Names and phones show only to people who may see this store's orders.</T>
+        <T v="xs" muted>{"Names and phones show only to people who may see this store's orders."}</T>
       </Card>
 
       <Card>
@@ -164,7 +164,7 @@ function OrderBody({ o, events, eventsFailed }: { o: OrderPage; events: { status
               <T v="sm" b color={colors.accent}>Updates</T>
             </Pressable>
           </Row>
-          {last ? <KV k="Last update" v={`${last.status} · ${shortWhen(last.at)}`} /> : eventsFailed ? <T v="sm" muted>The courier's updates could not be loaded.</T> : <T v="sm" muted>No update from the courier yet.</T>}
+          {last ? <KV k="Last update" v={`${last.status} · ${shortWhen(last.at)}`} /> : eventsFailed ? <T v="sm" muted>{"The courier's updates could not be loaded."}</T> : <T v="sm" muted>No update from the courier yet.</T>}
         </Card>
       ) : null}
 

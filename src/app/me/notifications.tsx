@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getNotificationSettings, putNotificationSettings, type NotificationSettings } from '@/api/settings';
@@ -149,7 +149,12 @@ export default function NotificationsScreen() {
 /** A 24-hour time typed as hh:mm; saved when the field loses focus. */
 function TimeField({ label, value, onSave, onBad }: { label: string; value: string; onSave: (v: string) => void; onBad: () => void }) {
   const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
+  // a new saved value replaces the text (adjusted during render, not in an effect)
+  const [seenValue, setSeenValue] = useState(value);
+  if (value !== seenValue) {
+    setSeenValue(value);
+    setText(value);
+  }
   const commit = () => {
     const v = normaliseTime(text);
     if (!v) {

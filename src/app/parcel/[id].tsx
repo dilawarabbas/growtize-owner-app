@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -150,7 +151,9 @@ function StatusCard({ o, p, latest, payment, usualDays }: { o: OrderBrief; p: Pa
   const status = p?.status ?? statusFromOrder(o);
   const st = statusInfo(status);
   const lastAt = latest?.at ?? p?.lastEvent?.at ?? null;
-  const silent = lastAt ? Math.floor((Date.now() - new Date(lastAt).getTime()) / 86_400_000) : null;
+  // the clock is read once, when the card first shows (not on every render)
+  const [now] = useState(() => Date.now());
+  const silent = lastAt ? Math.floor((now - new Date(lastAt).getTime()) / 86_400_000) : null;
   const pay = payout(o, status, payment, usualDays);
   const cod = p ? (p.cod ? rs(p.cod.amount) : 'Prepaid') : o.paymentMethod === 'cod' ? rs(o.totals.total) : 'Prepaid';
   return (

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -34,12 +34,12 @@ export default function ApplyOutcomesScreen() {
   const [seeded, setSeeded] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
 
-  // lost groups start unticked: a claim goes to the courier, so they are checked first
-  useEffect(() => {
-    if (seeded || !groups.length) return;
+  // lost groups start unticked: a claim goes to the courier, so they are checked first (set during render, once the
+  // groups first load)
+  if (!seeded && groups.length) {
     setOff(Object.fromEntries(groups.filter((g) => g.outcome === 'lost').map((g) => [groupKey(g), true])));
     setSeeded(true);
-  }, [groups, seeded]);
+  }
 
   const ticked = groups.filter((g) => !off[groupKey(g)]);
   const total = ticked.reduce((a, g) => a + g.parcels, 0);

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { daysInMonth, getTargets, monthName, putTargets, targetMonths, type Targets } from '@/api/settings';
@@ -24,12 +24,15 @@ export default function TargetsScreen() {
   const [problem, setProblem] = useState<string | null>(null);
   // fill the fields when a month loads or a save comes back (not on every background refetch, which would wipe typing)
   const loaded = q.data ? `${q.data.month}#${q.data.version}` : null;
-  useEffect(() => {
-    if (!q.data) return;
-    setTyped(Object.fromEntries(q.data.stores.map((s) => [s.storeId, s.sales === null ? '' : grouped(Math.round(toNumber(s.sales)))])));
-    setProblem(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded]);
+  // (adjusted during render when `loaded` changes; react.dev: "adjusting state when a prop changes")
+  const [seenLoaded, setSeenLoaded] = useState<string | null>(null);
+  if (loaded !== seenLoaded) {
+    setSeenLoaded(loaded);
+    if (q.data) {
+      setTyped(Object.fromEntries(q.data.stores.map((s) => [s.storeId, s.sales === null ? '' : grouped(Math.round(toNumber(s.sales)))])));
+      setProblem(null);
+    }
+  }
 
   const save = useMutation({
     mutationFn: (d: Targets) => putTargets(month, d.stores.map((s) => ({ storeId: s.storeId, sales: `${parseAmount(typed[s.storeId] ?? '') ?? 0}.00` })), d.version),

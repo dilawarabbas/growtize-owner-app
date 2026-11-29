@@ -1,3 +1,6 @@
+import { session } from '@/auth/session';
+import { ApiError, api, setClientHooks } from './client';
+
 jest.mock('@/config', () => ({ API_BASE: 'https://portal.growtize.com/api/v2', DEMO: false }));
 jest.mock('@/auth/session', () => {
   let token: string | null = null;
@@ -10,9 +13,6 @@ jest.mock('@/auth/session', () => {
     },
   };
 });
-
-import { session } from '@/auth/session';
-import { ApiError, api, setClientHooks } from './client';
 
 const json = (status: number, body: unknown) => ({
   ok: status >= 200 && status < 300,

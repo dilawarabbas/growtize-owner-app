@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { router, type Href } from 'expo-router';
 import { DEMO } from '@/config';
@@ -19,7 +20,7 @@ async function ensureChannel() {
   await Notifications.setNotificationChannelAsync(CHANNEL, {
     name: 'Alerts',
     description: 'Approvals waiting, money coming in, and problems',
-    importance: Notifications.AndroidImportance.HIGH,
+    importance: AndroidImportance.HIGH,
     lightColor: '#1D6A50',
   });
 }
