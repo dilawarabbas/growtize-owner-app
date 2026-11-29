@@ -51,7 +51,11 @@ export function setClientHooks(h: Hooks) {
 }
 
 let refreshing: Promise<boolean> | null = null;
-/** One refresh at a time: parallel calls that all got 401 wait for the same refresh. */
+/**
+ * One refresh at a time: parallel calls that all got 401 wait for the same refresh. Growtize rotates the refresh token
+ * on every use and ends the session when one is presented twice (contract change 22), so this is the app's only way to
+ * a refresh (the auth layer's hook is never called from anywhere else).
+ */
 function refreshOnce(): Promise<boolean> {
   refreshing ??= hooks.refresh().finally(() => {
     refreshing = null;
@@ -85,10 +89,13 @@ export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DEL
   }
 
   const url = API_BASE + path + qs(opts.query);
+  /** the access token the last send carried */
+  let sentWith: string | null = null;
   const send = async (): Promise<Response> => {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
     const token = opts.auth === false ? null : session.access();
+    sentWith = token;
     if (token) headers.Authorization = `Bearer ${token}`;
     try {
       return await fetch(url, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
@@ -104,7 +111,11 @@ export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DEL
   // BEARER_NOT_ALLOWED → the password is needed again
   if (res.status === 401 && opts.auth !== false && !opts.unauthorizedIsAnswer) {
     const first = await toError(res.clone());
-    if (first.code === 'TOKEN_EXPIRED' && (await refreshOnce())) res = await send();
+    if (first.code === 'TOKEN_EXPIRED') {
+      // another call refreshed while this one was on its way: retry with the new token, no second refresh
+      const now = session.access();
+      if ((now !== null && now !== sentWith) || (await refreshOnce())) res = await send();
+    }
     if (res.status === 401) {
       hooks.sessionEnded('expired');
       throw await toError(res);

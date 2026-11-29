@@ -3,6 +3,7 @@ import { ApiError, api } from './client';
 import { rs, rsShort, toNumber, count } from '@/lib/format';
 import type { Tone } from '@/ui/theme';
 import {
+  demoApproval,
   demoApprovals,
   demoApprove,
   demoApplyBatch,
@@ -12,20 +13,38 @@ import {
   demoReject,
   demoRepairApprove,
   demoRepairReject,
+  demoStockRepair,
   demoStockRepairs,
 } from './demo/approvals';
 
+/** Growtize's answer when the item does not exist (404 NOT_FOUND; LINE_NOT_FOUND from the catalogue services). */
+export const isNotFound = (e: unknown) => e instanceof ApiError && e.status === 404 && (e.code === 'NOT_FOUND' || e.code === 'LINE_NOT_FOUND');
+
+/** The answer, or null when Growtize says there is no such item (a route not live yet still fails: "Not in Growtize yet"). */
+async function orNotFound<T>(p: Promise<T>): Promise<T | null> {
+  try {
+    return await p;
+  } catch (e) {
+    if (isNotFound(e)) return null;
+    throw e;
+  }
+}
+
 /* ------------------------------------------------------------------ */
-/* GET /owner/inbox?kind=&offset= (new, PULSE-CONTRACT.md §2)          */
+/* GET /owner/inbox?kind=&offset= (contract §2, changes 12, 16, 24)     */
 /* ------------------------------------------------------------------ */
 
 export type InboxSource = 'approval' | 'price_batch' | 'stock_repair';
 
 /**
  * The card's kind. Approval requests map their action (order_discount → discount, phone_order, refund, points,
- * courier_writeoff → writeoff); a price batch is "price" and a stock repair "stock".
+ * courier_writeoff → writeoff); a price batch waiting for approval is "price" and an open stock repair "stock".
  */
 export type InboxKind = 'refund' | 'discount' | 'phone_order' | 'points' | 'writeoff' | 'price' | 'stock';
+export const INBOX_KINDS: readonly InboxKind[] = ['refund', 'discount', 'phone_order', 'points', 'writeoff', 'price', 'stock'];
+
+/** What a card opens: the order or customer an approval is about, or the price batch or stock repair itself. */
+export type InboxLink = { screen: 'order' | 'customer' | 'price_batch' | 'stock_repair'; id: number };
 
 /** One card, the same shape for every source (§2). */
 export type InboxItem = {
@@ -35,39 +54,58 @@ export type InboxItem = {
   /** sent back when acting on it (409 VERSION_CONFLICT when it moved on) */
   version: number;
   kind: InboxKind;
-  store: string;
-  storeId: number;
+  /** null for a stock repair (stock is shared by every store) */
+  storeId: number | null;
+  store: string | null;
   title: string;
   /**
-   * Decimal text. Rupees for refunds, discounts and write-offs; points for points; a price batch's margin change a
-   * month at the last 30 days' sales; a stock repair's value change (signed). null when there is no figure.
+   * Decimal text, by kind: refund, discount, phone_order, writeoff the rupees asked; points the points (a whole number,
+   * unit "points"); price the batch's margin change a month (Σ (new − old price) × units sold in the last 30 days,
+   * signed); stock the repair's stock value change (signed).
    */
-  amount: string | null;
-  reason: string;
-  askedBy: string;
+  amount: string;
+  unit: 'rupees' | 'points';
+  reason: string | null;
+  /** null for a stock repair (found by the stock check) */
+  askedBy: string | null;
   askedAt: string;
   /** acting on it asks for a fresh fingerprint (the client asks when Growtize answers FINGERPRINT_NEEDED) */
   needsFingerprint: boolean;
+  link: InboxLink | null;
 };
 
-/** Oldest asked first, 50 a page. */
+/** Oldest asked first, 50 a page. Price batches are those among the latest 100 batches (as the portal lists them). */
 export type Inbox = {
   rows: InboxItem[];
-  /** cards waiting for this filter */
+  /** the cards matching kind= */
   total: number;
+  /** every kind's cards, whatever kind= is */
+  counts: Record<InboxKind, number>;
+  /** rupees, money kinds only (every kind but points), whatever kind= is */
+  totalAmount: string;
 };
 
 export const INBOX_PAGE = 50;
 
-export type InboxFilter = 'all' | 'refund' | 'discount' | 'price' | 'stock' | 'points';
+export type InboxFilter = 'all' | InboxKind;
 
 export const getInbox = (kind: InboxFilter, offset = 0) =>
   api.get<Inbox>('/owner/inbox', { query: { kind: kind === 'all' ? undefined : kind, offset: offset || undefined }, demo: ({ query }) => demoInbox(query.kind as InboxKind | undefined, Number(query.offset ?? 0)) });
 
-/** One card from the inbox (a price batch's margin a month and reason are only on its card). null when not waiting. */
-export async function getInboxCard(source: InboxSource, id: number, kind: InboxFilter): Promise<InboxItem | null> {
-  const inbox = await getInbox(kind);
-  return inbox.rows.find((r) => r.source === source && r.id === id) ?? null;
+/** Every card waiting, whatever the filter (the sum of the counts). */
+export const inboxWaiting = (inbox: Pick<Inbox, 'counts'>) => INBOX_KINDS.reduce((n, k) => n + (inbox.counts[k] ?? 0), 0);
+
+/**
+ * One card from the inbox (a price batch's margin a month is only on its card), looked for page by page in its kind.
+ * null when it is not waiting.
+ */
+export async function getInboxCard(source: InboxSource, id: number, kind: InboxKind): Promise<InboxItem | null> {
+  for (let offset = 0; ; offset += INBOX_PAGE) {
+    const page = await getInbox(kind, offset);
+    const hit = page.rows.find((r) => r.source === source && r.id === id);
+    if (hit) return hit;
+    if (!page.rows.length || offset + page.rows.length >= page.total) return null;
+  }
 }
 
 export const INBOX_LABEL: Record<InboxKind, string> = {
@@ -90,32 +128,37 @@ export const INBOX_TONE: Record<InboxKind, Tone> = {
   stock: 'muted',
 };
 
+const signed = (n: number, text: string) => (n > 0 ? `+${text}` : n < 0 ? `−${text}` : text);
+
 /** "Rs 2,450", "Rs 800 off", "+Rs 38k/mo", "−Rs 6,820", "750 pts". */
-export function inboxAmount(it: Pick<InboxItem, 'kind' | 'amount'>): string {
-  if (it.amount === null) return '';
-  if (it.kind === 'points') return `${count(Math.round(toNumber(it.amount)))} pts`;
+export function inboxAmount(it: Pick<InboxItem, 'kind' | 'amount' | 'unit'>): string {
+  const n = toNumber(it.amount);
+  if (it.unit === 'points') return `${count(Math.round(n))} pts`;
   if (it.kind === 'discount' || it.kind === 'phone_order') return `${rs(it.amount)} off`;
-  if (it.kind === 'price') {
-    const n = toNumber(it.amount);
-    return `${n >= 0 ? '+' : ''}${rsShort(n)}/mo`;
-  }
+  if (it.kind === 'price') return `${signed(n, rsShort(Math.abs(n)))}/mo`;
+  if (it.kind === 'stock') return signed(n, rs(Math.abs(n)));
   return rs(it.amount);
 }
 
 /** Refunds above this many rupees are reviewed on their own screen ("Money over Rs 2,000", the design). */
 export const REVIEW_REFUND_OVER = 2000;
 
+type ReviewRoute = { pathname: '/approval/[id]' | '/price-batch/[id]' | '/stock-repair/[id]'; params: { id: string } };
+
 /**
  * Where a card that needs a closer look opens; null when it can be decided on the card. Price batches and stock repairs
- * always open; a refund over REVIEW_REFUND_OVER opens. (Growtize asks for the fingerprint on every approval decision,
- * so needsFingerprint alone would send every card to review.)
+ * always open (their card's link); a refund over REVIEW_REFUND_OVER opens. (Growtize asks for the fingerprint on every
+ * approval decision, so needsFingerprint alone would send every card to review.)
  */
-export function reviewRoute(it: InboxItem): { pathname: '/approval/[id]' | '/price-batch/[id]' | '/stock-repair/[id]'; params: { id: string } } | null {
-  if (it.source === 'price_batch') return { pathname: '/price-batch/[id]', params: { id: String(it.id) } };
-  if (it.source === 'stock_repair') return { pathname: '/stock-repair/[id]', params: { id: String(it.id) } };
+export function reviewRoute(it: InboxItem): ReviewRoute | null {
+  if (it.source === 'price_batch') return { pathname: '/price-batch/[id]', params: { id: String(it.link?.screen === 'price_batch' ? it.link.id : it.id) } };
+  if (it.source === 'stock_repair') return { pathname: '/stock-repair/[id]', params: { id: String(it.link?.screen === 'stock_repair' ? it.link.id : it.id) } };
   if (it.kind === 'refund' && toNumber(it.amount) > REVIEW_REFUND_OVER) return { pathname: '/approval/[id]', params: { id: String(it.id) } };
   return null;
 }
+
+/** The order an approval card is about (its link), or null (a customer, or no link): customers open only in the portal. */
+export const inboxOrderId = (it: Pick<InboxItem, 'link'>): number | null => (it.link?.screen === 'order' ? it.link.id : null);
 
 /* ------------------------------------------------------------------ */
 /* Approval requests (existing: apps/api/src/approvals)                 */
@@ -158,17 +201,9 @@ export type ApprovalDecision = { id: number; status: ApprovalStatus; message: st
 export const getApprovals = (f: { status?: ApprovalStatus | 'all'; order?: number; customer?: number; offset?: number } = {}) =>
   api.get<ApprovalList>('/approvals', { query: f, demo: ({ query }) => demoApprovals(query.status as ApprovalStatus | 'all' | undefined) });
 
-/**
- * One request. Growtize has no GET /approvals/:id, so it is looked up among the pending ones first, then among the
- * newest of every status. null when it is in neither (older than the first page).
- */
-export async function getApproval(id: number): Promise<ApprovalRow | null> {
-  const pending = await getApprovals();
-  const hit = pending.rows.find((r) => r.id === id);
-  if (hit) return hit;
-  const all = await getApprovals({ status: 'all' });
-  return all.rows.find((r) => r.id === id) ?? null;
-}
+/** GET /approvals/:id (Owner): one request, any status. null when Growtize has no such request (404 NOT_FOUND). */
+export const getApproval = (id: number) =>
+  orNotFound(api.get<ApprovalRow>(`/approvals/${id}`, { demo: () => demoApproval(id) }));
 
 /** POST /approvals/:id/approve { version, note? } (Owner; money asks for a fresh fingerprint, handled by the client). */
 export const approveRequest = (id: number, version: number) =>
@@ -240,8 +275,8 @@ export type PriceBatch = {
   offset: number;
 };
 
-/** GET /catalog/pricing/:id?offset= */
-export const getPriceBatch = (id: number) => api.get<PriceBatch>(`/catalog/pricing/${id}`, { demo: () => demoPriceBatch(id) });
+/** GET /catalog/pricing/:id?offset=. null when Growtize has no such batch. */
+export const getPriceBatch = (id: number) => orNotFound(api.get<PriceBatch>(`/catalog/pricing/${id}`, { demo: () => demoPriceBatch(id) }));
 
 /** POST /catalog/pricing/:id/apply { version } */
 export const applyPriceBatch = (id: number, version: number) =>
@@ -290,22 +325,17 @@ export type RepairRow = {
 export const getStockRepairs = (f: { state?: RepairState; kind?: RepairKind; offset?: number } = {}) =>
   api.get<{ rows: RepairRow[]; total: number }>('/stock-repair', { query: f, demo: ({ query }) => demoStockRepairs(query.state as RepairState | undefined) });
 
-/** One proposal. Growtize has no GET /stock-repair/:id, so it is looked up among the open ones. */
-export async function getStockRepair(id: number): Promise<RepairRow | null> {
-  const open = await getStockRepairs();
-  return open.rows.find((r) => r.id === id) ?? null;
-}
+/** GET /stock-repair/:id (Owner): one proposal, any state. null when Growtize has no such proposal (404 NOT_FOUND). */
+export const getStockRepair = (id: number) =>
+  orNotFound(api.get<RepairRow>(`/stock-repair/${id}`, { demo: () => demoStockRepair(id) }));
 
 /** POST /stock-repair/:id/approve { version } */
 export const approveStockRepair = (id: number, version: number) =>
   api.post<{ adjustmentId: number | null }>(`/stock-repair/${id}/approve`, { version }, { demo: () => demoRepairApprove(id, version) });
 
-/**
- * POST /stock-repair/:id/reject. The contract writes the body as { version }; the controller's strict schema
- * (apps/api/src/stock/stock-repair.controller.ts) requires { version, note } with note nullable, so note is always sent.
- */
+/** POST /stock-repair/:id/reject { version, note }: note is text or null, and the key is always sent (change 18). */
 export const rejectStockRepair = (id: number, version: number, note: string | null) =>
-  api.post<{ ok: true }>(`/stock-repair/${id}/reject`, { version, note }, { demo: () => demoRepairReject(id, version) });
+  api.post<{ ok: true }>(`/stock-repair/${id}/reject`, { version, note: note?.trim() ? note.trim() : null }, { demo: ({ body }) => demoRepairReject(id, version, (body as { note: string | null }).note) });
 
 /* ------------------------------------------------------------------ */
 /* After a decision                                                    */

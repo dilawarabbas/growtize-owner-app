@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import {
+  INBOX_KINDS,
   INBOX_LABEL,
   INBOX_TONE,
   approveRequest,
@@ -10,35 +11,42 @@ import {
   discardPriceBatch,
   getInbox,
   inboxAmount,
+  inboxOrderId,
   invalidateAfterDecision,
   rejectRequest,
   rejectStockRepair,
   reviewRoute,
   type ApprovalStatus,
+  type Inbox,
   type InboxFilter,
   type InboxItem,
+  type InboxKind,
 } from '@/api/approvals';
 import { ago, rs, toNumber } from '@/lib/format';
 import { Button, Card, Chip, ChipRow, Empty, ErrorState, IconButton, Loading, MeButton, Pill, Row, Screen, Sheet, Stack } from '@/ui/components';
 import { T } from '@/ui/Text';
-import { colors, fonts } from '@/ui/theme';
+import { colors, fonts, TOUCH } from '@/ui/theme';
 import { RejectSheet } from '@/ui/DecisionSheets';
 
-const FILTERS: { key: InboxFilter; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'refund', label: 'Refunds' },
-  { key: 'discount', label: 'Discounts' },
-  { key: 'price', label: 'Prices' },
-  { key: 'stock', label: 'Stock' },
-  { key: 'points', label: 'Points' },
+/** Each kind's chip. The design's five always show; phone orders and write-offs show when any are waiting. */
+const FILTERS: { key: InboxFilter; label: string; always: boolean }[] = [
+  { key: 'all', label: 'All', always: true },
+  { key: 'refund', label: 'Refunds', always: true },
+  { key: 'discount', label: 'Discounts', always: true },
+  { key: 'phone_order', label: 'Phone orders', always: false },
+  { key: 'writeoff', label: 'Write-offs', always: false },
+  { key: 'price', label: 'Prices', always: true },
+  { key: 'stock', label: 'Stock', always: true },
+  { key: 'points', label: 'Points', always: true },
 ];
 
 type Decided = { item: InboxItem; index: number; status: ApprovalStatus; message: string };
 const keyOf = (it: InboxItem) => `${it.source}:${it.id}`;
-/** Requests whose amount is rupees paid or given away (the "in total" of the summary line). */
-const isRupeeRequest = (it: InboxItem) => it.source === 'approval' && it.kind !== 'points' && it.amount !== null;
+/** Counted in Growtize's totalAmount: rupees (every kind but points). */
+const inTotalAmount = (it: InboxItem) => it.unit === 'rupees';
 
 function meta(it: InboxItem): string {
+  if (it.askedBy === null) return it.kind === 'stock' ? 'Found by the stock check, with its evidence' : '';
   switch (it.kind) {
     case 'refund':
       return `Asked by ${it.askedBy} · refunds need owner approval`;
@@ -59,15 +67,15 @@ function meta(it: InboxItem): string {
 /** "Reject refund of Rs 1,180?", "Reject 750 points?", "Discard this price batch?" */
 function rejectTitle(it: InboxItem): string {
   if (it.source === 'price_batch') return 'Discard this price batch?';
-  if (it.source === 'stock_repair') return `Reject the stock fix for ${it.title.split(' · ')[0]}?`;
+  if (it.source === 'stock_repair') return 'Reject this stock fix?';
   if (it.kind === 'points') return `Reject ${inboxAmount(it).replace(' pts', ' points')}?`;
   return `Reject ${INBOX_LABEL[it.kind].toLowerCase()} of ${inboxAmount(it).replace(/ off$/, '')}?`;
 }
 
 function rejectSub(it: InboxItem): string {
-  if (it.source === 'price_batch') return `No price changes. ${it.askedBy} can make a new batch.`;
-  if (it.source === 'stock_repair') return 'Stock stays as it is. It is not proposed again unless what is found changes.';
-  return `Nothing is done. ${it.askedBy} sees your note.`;
+  if (it.source === 'price_batch') return `No price changes. ${it.askedBy ?? 'Whoever made it'} can make a new batch.`;
+  if (it.source === 'stock_repair') return `${it.title}. Stock stays as it is. It is not proposed again unless what is found changes.`;
+  return `Nothing is done. ${it.askedBy ?? 'The person who asked'} sees your note.`;
 }
 
 export default function ApprovalsScreen() {
@@ -102,29 +110,22 @@ export default function ApprovalsScreen() {
     return out;
   }, [fetched, decided, filter]);
 
-  // Growtize sends only each filter's total, so a chip shows its count once that filter has been loaded; the summary
-  // line comes from "All" (oldest asked first, so its first card is the oldest; the rupees once every card is loaded)
-  const [known, setKnown] = useState<Partial<Record<InboxFilter, number>>>({});
-  const [summaryOf, setSummaryOf] = useState<{ total: number; rupees: number | null; oldestAt: string | null } | null>(null);
-  // updated during render whenever the loaded page or the filter changes (react.dev: "adjusting state when a prop changes")
-  const [seen, setSeen] = useState<{ first: typeof first; fetched: InboxItem[]; filter: InboxFilter } | null>(null);
-  if (seen === null || seen.first !== first || seen.fetched !== fetched || seen.filter !== filter) {
-    setSeen({ first, fetched, filter });
-    if (first) {
-      setKnown((k) => (k[filter] === first.total ? k : { ...k, [filter]: first.total }));
-      if (filter === 'all') {
-        const rupees = fetched.length >= first.total ? fetched.filter(isRupeeRequest).reduce((a, it) => a + toNumber(it.amount), 0) : null;
-        setSummaryOf({ total: first.total, rupees, oldestAt: fetched[0]?.askedAt ?? null });
-      }
-    }
-  }
+  // Growtize counts every kind and adds up the rupees whatever the filter (counts, totalAmount). A card decided here
+  // still counts until the list reloads without it, so those are taken off meanwhile.
+  const fetchedKeys = useMemo(() => new Set(fetched.map(keyOf)), [fetched]);
+  const stale = Object.values(decided).filter((d) => fetchedKeys.has(keyOf(d.item)));
+  const counts = first
+    ? (Object.fromEntries(INBOX_KINDS.map((k) => [k, Math.max(0, first.counts[k] - stale.filter((d) => d.item.kind === k).length)])) as Record<InboxKind, number>)
+    : null;
+  const waiting = counts ? INBOX_KINDS.reduce((n, k) => n + counts[k], 0) : null;
+  const rupees = first ? toNumber(first.totalAmount) - stale.filter((d) => inTotalAmount(d.item)).reduce((a, d) => a + toNumber(d.item.amount), 0) : null;
+  // oldest asked first: the oldest card is the first of "All" (this list, or the one loaded before)
+  const allFirst = filter === 'all' ? first : qc.getQueryData<InfiniteData<Inbox>>(['inbox', 'all'])?.pages[0];
+  const oldestAt = allFirst?.rows.find((it) => !decided[keyOf(it)])?.askedAt ?? null;
 
   const remember = (it: InboxItem, status: ApprovalStatus, message: string) => {
     const index = rows.findIndex((r) => keyOf(r.it) === keyOf(it));
     setDecided((d) => ({ ...d, [keyOf(it)]: { item: it, index: index < 0 ? 0 : index, status, message } }));
-    // the other filters' counts are out of date now; this one reloads
-    setKnown({});
-    setSummaryOf((s) => (s ? { ...s, total: Math.max(0, s.total - 1), rupees: s.rupees === null || !isRupeeRequest(it) ? s.rupees : s.rupees - toNumber(it.amount) } : s));
   };
 
   const onProblem = (e: unknown) => {
@@ -172,10 +173,9 @@ export default function ApprovalsScreen() {
     },
   });
 
-  const oldest = summaryOf?.oldestAt ? ago(summaryOf.oldestAt).replace(/ ago$/, '') : null;
-  const summary = !summaryOf
-    ? ''
-    : [`${summaryOf.total} waiting`, summaryOf.rupees !== null && summaryOf.total ? `${rs(summaryOf.rupees)} in total` : null, oldest && summaryOf.total ? `oldest ${oldest}` : null].filter(Boolean).join(' · ');
+  const oldest = oldestAt ? ago(oldestAt).replace(/ ago$/, '') : null;
+  const summary =
+    waiting === null ? '' : [`${waiting} waiting`, waiting && rupees !== null ? `${rs(rupees)} in total` : null, oldest && waiting ? `oldest ${oldest}` : null].filter(Boolean).join(' · ');
 
   const header = (
     <View style={{ backgroundColor: colors.bg, flexDirection: 'row', alignItems: 'flex-start', paddingTop: 16, paddingLeft: 16, paddingRight: 8, gap: 8 }}>
@@ -195,14 +195,13 @@ export default function ApprovalsScreen() {
       refreshing={q.isRefetching && !q.isFetchingNextPage}
       onRefresh={() => {
         setDecided({});
-        setKnown({});
         setProblem(null);
         void q.refetch();
       }}
     >
       <ChipRow>
-        {FILTERS.map((f) => (
-          <Chip key={f.key} label={f.label} count={known[f.key]} on={filter === f.key} onPress={() => setFilter(f.key)} />
+        {FILTERS.filter((f) => f.always || filter === f.key || (f.key !== 'all' && (counts?.[f.key] ?? 0) > 0)).map((f) => (
+          <Chip key={f.key} label={f.label} count={f.key === 'all' ? (waiting ?? undefined) : counts?.[f.key]} on={filter === f.key} onPress={() => setFilter(f.key)} />
         ))}
       </ChipRow>
 
@@ -249,9 +248,9 @@ export default function ApprovalsScreen() {
           <>
             <Stack gap={4}>
               <T v="h2" style={{ fontSize: 20, lineHeight: 26 }}>{`Approve ${INBOX_LABEL[confirm.kind].toLowerCase()} of ${inboxAmount(confirm).replace(/ off$/, '').replace(' pts', ' points')}?`}</T>
-              <T v="sm" muted>{`${confirm.title} · ${confirm.store} · asked by ${confirm.askedBy}`}</T>
+              <T v="sm" muted>{[confirm.title, confirm.store, confirm.askedBy ? `asked by ${confirm.askedBy}` : null].filter(Boolean).join(' · ')}</T>
             </Stack>
-            <T v="sm" color={colors.fg2}>{`“${confirm.reason}”`}</T>
+            {confirm.reason ? <T v="sm" color={colors.fg2}>{`“${confirm.reason}”`}</T> : null}
             <T v="xs" muted>{`It runs as they asked, straight away${confirm.needsFingerprint ? ', after your fingerprint' : ''}. It cannot be undone from the phone.`}</T>
             <Row gap={8}>
               <Button title="Cancel" kind="secondary" flex={1} disabled={approve.isPending} onPress={() => setConfirm(null)} />
@@ -281,6 +280,7 @@ export default function ApprovalsScreen() {
 
 function InboxCard({ it, done, busy, onApprove, onReject }: { it: InboxItem; done?: Decided; busy: boolean; onApprove: () => void; onReject: () => void }) {
   const review = reviewRoute(it);
+  const orderId = inboxOrderId(it);
   const doneText = !done
     ? ''
     : done.status === 'approved'
@@ -296,7 +296,7 @@ function InboxCard({ it, done, busy, onApprove, onReject }: { it: InboxItem; don
       <Row between>
         <Row gap={6} style={{ flexShrink: 1 }}>
           <Pill tone={INBOX_TONE[it.kind]}>{INBOX_LABEL[it.kind]}</Pill>
-          <T v="xs" muted numberOfLines={1} style={{ flexShrink: 1 }}>{it.store}</T>
+          <T v="xs" muted numberOfLines={1} style={{ flexShrink: 1 }}>{it.store ?? 'Every store'}</T>
         </Row>
         <T v="xs" muted>{ago(it.askedAt)}</T>
       </Row>
@@ -305,7 +305,17 @@ function InboxCard({ it, done, busy, onApprove, onReject }: { it: InboxItem; don
         <T v="body" num style={{ fontFamily: fonts.display, fontSize: 17, lineHeight: 22 }}>{inboxAmount(it)}</T>
       </Row>
       {it.reason ? <T v="sm" color={colors.fg2}>{it.reason}</T> : null}
-      <T v="xs" muted>{meta(it)}</T>
+      {meta(it) ? <T v="xs" muted>{meta(it)}</T> : null}
+      {orderId !== null && !done ? (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={`Open the order for ${it.title}`}
+          onPress={() => router.push({ pathname: '/orders/[id]', params: { id: String(orderId) } })}
+          style={{ minHeight: TOUCH, justifyContent: 'center', alignSelf: 'flex-start', marginVertical: -8 }}
+        >
+          <T v="sm" b color={colors.accent}>Open the order</T>
+        </Pressable>
+      ) : null}
       {done ? (
         <T v="sm" b color={doneTone} accessibilityLiveRegion="polite">{doneText}</T>
       ) : (

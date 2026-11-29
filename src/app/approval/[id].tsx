@@ -11,6 +11,7 @@ import {
   approveRequest,
   decisionProblem,
   getApproval,
+  inboxWaiting,
   invalidateAfterDecision,
   rejectRequest,
   type ApprovalAction,
@@ -38,6 +39,7 @@ export default function ApprovalDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const rid = Number(id);
   const qc = useQueryClient();
+  // GET /approvals/:id: any status, so a push link opens the request even after it was decided
   const q = useQuery({ queryKey: ['approvals', 'one', rid], queryFn: () => getApproval(rid), enabled: Number.isFinite(rid) });
   const r = q.data ?? null;
   const orderId = r?.entity?.type === 'order' ? r.entity.id : null;
@@ -94,7 +96,7 @@ export default function ApprovalDetailScreen() {
       {q.isError ? <ErrorState error={q.error} onRetry={() => void q.refetch()} /> : null}
       {q.isSuccess && !r ? (
         <>
-          <Empty title="Not waiting any more" detail="This request is not in the latest list. It may have been decided already." icon="history" />
+          <Empty title="Not found" detail="Growtize has no such request." icon="history" />
           <Button title="Approval history" kind="secondary" onPress={() => router.push('/approvals/history')} />
         </>
       ) : null}
@@ -182,9 +184,8 @@ export default function ApprovalDetailScreen() {
 
 /** Cards still waiting, from the inbox already loaded (minus the one just decided); null when not known. */
 function inboxLeft(qc: ReturnType<typeof useQueryClient>): number | null {
-  const d = qc.getQueryData<InfiniteData<Inbox>>(['inbox', 'all']);
-  const total = d?.pages[0]?.total;
-  return total === undefined ? null : Math.max(0, total - 1);
+  const first = qc.getQueryData<InfiniteData<Inbox>>(['inbox', 'all'])?.pages[0];
+  return first ? Math.max(0, inboxWaiting(first) - 1) : null;
 }
 
 

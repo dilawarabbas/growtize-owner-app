@@ -4,25 +4,29 @@ import { AndroidImportance } from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { router, type Href } from 'expo-router';
 import { DEMO } from '@/config';
-import { postPushToken, type AlertLink } from '@/api/settings';
+import { markAlertsRead, postPushToken, type AlertLink } from '@/api/settings';
 
 /**
- * Push notifications for Growtize Pulse (Android, Firebase Cloud Messaging).
- * Growtize sends alerts to the device's FCM token (POST /owner/push-tokens, provider "fcm"); the token is kept per device
- * session on Growtize's side and removed when the session ends.
+ * Push notifications for Growtize Pulse (Android, Firebase Cloud Messaging; contract §5, change 25).
+ * - Growtize pushes only to FCM tokens, so the app sends its FCM device token (POST /owner/push-tokens, provider "fcm").
+ * - The token belongs to one device session on Growtize's side and goes when that session ends: sign-out, a password
+ *   change from the phone (which gives a new session), a new sign-in. The app sends it again for each new session.
+ * - Growtize picks the Android channel itself, in the FCM message (android.notification.channel_id: "alerts_red" for
+ *   red alerts, "alerts" for the rest; no data key picks it), so the app creates exactly those two channels.
+ * - The message's data: { alertId, key, kind, severity, screen, id } (strings; id empty when none).
  */
 
-/** Android 13+ shows the permission prompt only once a channel exists. */
-const CHANNEL = 'alerts';
+/** The two channels Growtize sends to (Android 13+ also shows the permission prompt only once a channel exists). */
+export const CHANNELS = [
+  { id: 'alerts_red', name: 'Red alerts', description: 'Urgent: website down, cash short, security', importance: AndroidImportance.HIGH },
+  { id: 'alerts', name: 'Alerts', description: 'Approvals waiting, money coming in, and other things to look at', importance: AndroidImportance.DEFAULT },
+] as const;
 const K_TOKEN = 'gz.push-token';
 
-async function ensureChannel() {
-  await Notifications.setNotificationChannelAsync(CHANNEL, {
-    name: 'Alerts',
-    description: 'Approvals waiting, money coming in, and problems',
-    importance: AndroidImportance.HIGH,
-    lightColor: '#1D6A50',
-  });
+export async function ensureChannels(): Promise<void> {
+  for (const c of CHANNELS) {
+    await Notifications.setNotificationChannelAsync(c.id, { name: c.name, description: c.description, importance: c.importance, lightColor: '#1D6A50' });
+  }
 }
 
 export type PushResult = 'registered' | 'denied';
@@ -33,10 +37,10 @@ export type PushResult = 'registered' | 'denied';
  */
 export async function registerForPush(): Promise<PushResult> {
   if (DEMO) {
-    await postPushToken('demo-push-token', 'fcm');
+    await postPushToken('demo-push-token-0000000000', 'fcm');
     return 'registered';
   }
-  await ensureChannel();
+  await ensureChannels();
   let perm = await Notifications.getPermissionsAsync();
   if (!perm.granted && perm.canAskAgain) perm = await Notifications.requestPermissionsAsync();
   if (!perm.granted) return 'denied';
@@ -44,7 +48,7 @@ export async function registerForPush(): Promise<PushResult> {
   return 'registered';
 }
 
-/** Sends the current device token to Growtize unless this exact token was already sent. */
+/** Sends the current FCM device token to Growtize unless this exact token was already sent for this session. */
 async function sendToken(force = false) {
   const { data } = await Notifications.getDevicePushTokenAsync();
   const token = String(data);
@@ -54,12 +58,13 @@ async function sendToken(force = false) {
 }
 
 /**
- * For app start once signed in: if notifications are allowed, make sure Growtize has the current token (it can change,
- * and an earlier send may have failed offline). Never asks for permission and never throws.
+ * For app start once signed in: makes sure the channels exist and, if notifications are allowed, that Growtize has the
+ * current token (it can change, and an earlier send may have failed offline). Never asks for permission, never throws.
  */
 export async function ensurePushRegistered(): Promise<void> {
   if (DEMO) return;
   try {
+    await ensureChannels();
     const perm = await Notifications.getPermissionsAsync();
     if (perm.granted) await sendToken();
   } catch {
@@ -67,8 +72,17 @@ export async function ensurePushRegistered(): Promise<void> {
   }
 }
 
-/** Forget the sent token (sign-out): Growtize removes it with the session, so the next sign-in sends it again. */
+/** Forget the sent token: Growtize removes it with the session, so the next session sends it again. */
 export const forgetPushToken = () => SecureStore.deleteItemAsync(K_TOKEN);
+
+/**
+ * A new device session on this phone (a password change gives one): Growtize dropped the token with the old session,
+ * and the phone's token itself has not changed, so it is sent again for the new one. Never asks, never throws.
+ */
+export async function registerPushForNewSession(): Promise<void> {
+  await forgetPushToken().catch(() => undefined);
+  await ensurePushRegistered();
+}
 
 /** Keeps Growtize up to date when FCM rotates the token. Returns the unsubscribe function. */
 export function watchPushToken(): () => void {
@@ -79,9 +93,17 @@ export function watchPushToken(): () => void {
   return () => sub.remove();
 }
 
+/** The alert link in a notification's data ({ screen, id }, strings; id empty when none); null when it has none. */
+export function pushLink(data: Record<string, unknown> | undefined | null): AlertLink | null {
+  const screen = typeof data?.screen === 'string' ? data.screen : '';
+  if (!screen) return null;
+  const id = typeof data?.id === 'string' || typeof data?.id === 'number' ? String(data.id) : '';
+  return { screen, id: id === '' ? null : id };
+}
+
 /**
- * Opens the screen a tapped notification points at. Growtize puts the alert's link in the push data as
- * `link: { screen, id }` (an object, or the same as JSON text). Mount once, only while the app is unlocked.
+ * Opens the screen a tapped notification points at, and marks that alert read. Mount once, only while the app is
+ * unlocked.
  */
 export function useNotificationTaps(enabled: boolean) {
   const last = Notifications.useLastNotificationResponse();
@@ -91,30 +113,31 @@ export function useNotificationTaps(enabled: boolean) {
     const id = last.notification.request.identifier;
     if (handled.current === id) return;
     handled.current = id;
-    const raw = (last.notification.request.content.data as Record<string, unknown> | undefined)?.link;
-    let link: AlertLink | null = null;
-    try {
-      link = typeof raw === 'string' ? (JSON.parse(raw) as AlertLink) : ((raw as AlertLink | undefined) ?? null);
-    } catch {
-      link = null;
-    }
-    const href = alertHref(link);
+    const data = last.notification.request.content.data as Record<string, unknown> | undefined;
+    const alertId = Number(data?.alertId);
+    if (Number.isInteger(alertId) && alertId > 0) markAlertsRead({ ids: [alertId] }).catch(() => undefined);
+    const href = alertHref(pushLink(data));
     if (href) router.push(href);
   }, [enabled, last]);
 }
 
-/** The app screen an alert (or a notification's data.link) opens, or null when it has none. */
+/**
+ * The app screen an alert's link (or an inbox card's link) opens, or null when it has none in the app. Growtize's
+ * screens (§5): courier_payment, courier_payments, approval, price_batch, market_size, competitor_sites, cash,
+ * operations, couriers, parcels, market, today, devices, people (the portal only), brief; inbox links add order,
+ * customer (the portal only) and stock_repair.
+ */
 export function alertHref(link: AlertLink | null | undefined): Href | null {
   if (!link) return null;
-  const id = link.id === null || link.id === undefined ? null : String(link.id);
+  const id = link.id === null || link.id === undefined || link.id === '' ? null : String(link.id);
   const withId = (pathname: string): Href | null => (id ? ({ pathname, params: { id } } as Href) : null);
   switch (link.screen) {
     case 'today':
       return '/(tabs)';
-    case 'approvals':
-      return '/(tabs)/approvals';
-    case 'numbers':
-      return '/(tabs)/numbers';
+    case 'cash':
+      return { pathname: '/(tabs)/numbers', params: { tab: 'cash' } } as Href;
+    case 'operations':
+      return { pathname: '/(tabs)/numbers', params: { tab: 'operations' } } as Href;
     case 'couriers':
       return '/(tabs)/couriers';
     case 'parcels':
@@ -123,10 +146,10 @@ export function alertHref(link: AlertLink | null | undefined): Href | null {
       return { pathname: '/(tabs)/couriers', params: { tab: 'payments' } } as Href;
     case 'market':
       return '/(tabs)/market';
-    case 'competitors':
+    case 'competitor_sites':
       return '/competitors';
     case 'brief':
-      return id ? ({ pathname: '/brief', params: { day: id } } as Href) : '/brief';
+      return '/brief';
     case 'devices':
       return '/me/devices';
     case 'approval':
@@ -137,12 +160,10 @@ export function alertHref(link: AlertLink | null | undefined): Href | null {
       return withId('/stock-repair/[id]');
     case 'order':
       return withId('/orders/[id]');
-    case 'parcel':
-      return withId('/parcel/[id]');
     case 'courier_payment':
-      return withId('/payment/[id]');
-    case 'market_item':
-      return withId('/market/[id]');
+      return withId('/payment/[id]') ?? ({ pathname: '/(tabs)/couriers', params: { tab: 'payments' } } as Href);
+    case 'market_size':
+      return withId('/market/[id]') ?? '/(tabs)/market';
     default:
       return null;
   }

@@ -2,14 +2,12 @@ import { useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { daysInMonth, getTargets, monthName, putTargets, targetMonths, type Targets } from '@/api/settings';
-import { storeName } from '@/lib/stores';
 import { parseAmount, rs, toNumber } from '@/lib/format';
 import { AppBar, Button, Card, Chip, ChipRow, ErrorState, Loading, Row, Screen, Stack } from '@/ui/components';
 import { T } from '@/ui/Text';
 import { colors, fonts, radius } from '@/ui/theme';
 
 const rsM = (n: number) => `Rs ${(n / 1_000_000).toFixed(2)} m`;
-const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
 const grouped = (n: number | null) => (n === null ? '' : n.toLocaleString('en-US'));
 
 export default function TargetsScreen() {
@@ -35,7 +33,16 @@ export default function TargetsScreen() {
   }
 
   const save = useMutation({
-    mutationFn: (d: Targets) => putTargets(month, d.stores.map((s) => ({ storeId: s.storeId, sales: `${parseAmount(typed[s.storeId] ?? '') ?? 0}.00` })), d.version),
+    // a field left empty is no target for that store (sales null)
+    mutationFn: (d: Targets) =>
+      putTargets(
+        month,
+        d.stores.map((s) => {
+          const n = parseAmount(typed[s.storeId] ?? '');
+          return { storeId: s.storeId, sales: n === null ? null : `${n}.00` };
+        }),
+        d.version,
+      ),
     onSuccess: (next) => {
       qc.setQueryData(['targets', month], next);
       void qc.invalidateQueries({ queryKey: ['today'] });
@@ -44,13 +51,13 @@ export default function TargetsScreen() {
     onError: (e) => {
       const err = e as { status?: number; code?: string; message?: string };
       setProblem(
-        err.status === 409
+        err.code === 'VERSION_CONFLICT'
           ? 'These targets were changed somewhere else. The latest ones are shown; check them and save again.'
           : err.code === 'NETWORK'
             ? 'No connection. The targets were not saved.'
             : (err.message ?? 'The targets were not saved.'),
       );
-      if (err.status === 409) void qc.invalidateQueries({ queryKey: ['targets', month] });
+      if (err.code === 'VERSION_CONFLICT') void qc.invalidateQueries({ queryKey: ['targets', month] });
     },
   });
 
@@ -74,15 +81,14 @@ export default function TargetsScreen() {
         {d ? (
           <>
             {d.stores.map((s) => {
-              const label = `${storeName(s.storeId)} · sales target (Rs)`;
-              const hint = s.previous ? `${monthName(s.previous.month)}: ${rsM(toNumber(s.previous.sales))} by the ${ordinal(s.previous.throughDay)}` : null;
+              const label = `${s.store} · sales target (Rs)`;
               return (
                 <Card key={s.storeId} tight>
                   <View style={{ gap: 6 }}>
                     <T v="sm" b>{label}</T>
                     <TextInput
                       accessibilityLabel={label}
-                      accessibilityHint={hint ?? undefined}
+                      accessibilityHint="Leave empty for no target"
                       value={typed[s.storeId] ?? ''}
                       onChangeText={(t) => {
                         setTyped((cur) => ({ ...cur, [s.storeId]: grouped(parseAmount(t)) }));
@@ -94,7 +100,6 @@ export default function TargetsScreen() {
                       placeholderTextColor={colors.faint}
                       style={{ minHeight: 52, borderWidth: 1, borderColor: colors.line2, borderRadius: radius.md, paddingHorizontal: 14, fontFamily: fonts.regular, fontSize: 16, color: colors.fg, fontVariant: ['tabular-nums'] }}
                     />
-                    {hint ? <T v="xs" muted>{hint}</T> : null}
                   </View>
                 </Card>
               );

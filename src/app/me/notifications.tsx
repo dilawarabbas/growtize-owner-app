@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getNotificationSettings, putNotificationSettings, type NotificationSettings } from '@/api/settings';
-import { AppBar, Banner, Button, ErrorState, List, ListRow, Loading, Screen, SectionLabel, Sheet, Stack, SwitchRow } from '@/ui/components';
+import { ApiError } from '@/api/client';
+import { getNotificationSettings, parseMobile, putNotificationSettings, showMobile, type NotificationChoices, type NotificationSettings, type PushServer } from '@/api/settings';
+import { AppBar, Banner, Button, Card, ErrorState, List, ListRow, Loading, Screen, SectionLabel, Sheet, Stack, SwitchRow } from '@/ui/components';
 import { Icon } from '@/ui/Icon';
 import { T } from '@/ui/Text';
 import { colors, fonts, radius, TOUCH } from '@/ui/theme';
 
 const KEY = ['notification-settings'];
-const BRIEF_TIMES = ['06:00', '07:00', '08:00', '09:00', '10:00'];
+/** null: no brief push */
+const BRIEF_TIMES: (string | null)[] = ['06:00', '07:00', '08:00', '09:00', '10:00', null];
 const DEFAULT_QUIET = { quietFrom: '23:00', quietTo: '08:00' };
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -21,6 +23,13 @@ function normaliseTime(s: string): string | null {
   return HHMM.test(v) ? v : null;
 }
 
+/** Whether Growtize's server sends push at all, in plain words (never its credentials). */
+const PUSH_SERVER: Record<PushServer, string | null> = {
+  on: null,
+  off: 'Growtize can’t send push yet: it is not switched on on the server. Alerts still show in the app.',
+  unreadable: 'Growtize can’t send push: its push set-up on the server can’t be read. Alerts still show in the app.',
+};
+
 export default function NotificationsScreen() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: KEY, queryFn: getNotificationSettings });
@@ -28,7 +37,7 @@ export default function NotificationsScreen() {
   const [pickBrief, setPickBrief] = useState(false);
 
   const save = useMutation({
-    mutationFn: putNotificationSettings,
+    mutationFn: (next: NotificationSettings) => putNotificationSettings(next),
     onMutate: (next) => {
       setProblem(null);
       const before = qc.getQueryData<NotificationSettings>(KEY);
@@ -38,23 +47,25 @@ export default function NotificationsScreen() {
     onSuccess: (saved) => qc.setQueryData(KEY, saved),
     onError: (e, _v, ctx) => {
       if (ctx?.before) qc.setQueryData(KEY, ctx.before);
-      const err = e as { status?: number; code?: string; message?: string };
+      const err = e instanceof ApiError ? e : null;
       setProblem(
-        err.status === 409
+        err?.code === 'VERSION_CONFLICT'
           ? 'These settings were changed somewhere else. The latest ones are shown; make your change again.'
-          : err.code === 'NETWORK'
+          : err?.code === 'NETWORK'
             ? 'No connection. Your change was not saved.'
-            : (err.message ?? 'Your change was not saved.'),
+            : (err?.message ?? 'Your change was not saved.'),
       );
-      if (err.status === 409) void qc.invalidateQueries({ queryKey: KEY });
+      if (err?.code === 'VERSION_CONFLICT') void qc.invalidateQueries({ queryKey: KEY });
     },
   });
 
   const s = q.data;
-  const set = (patch: Partial<NotificationSettings>) => {
+  const set = (patch: Partial<Omit<NotificationChoices, 'version'>>) => {
     if (s && !save.isPending) save.mutate({ ...s, ...patch });
   };
   const quietOn = !!(s?.quietFrom && s.quietTo);
+  const pushProblem = s ? PUSH_SERVER[s.pushServer] : null;
+  const emailTo = s?.emailTo ?? [];
 
   return (
     <Screen header={<AppBar title="Notifications" sub="How and when alerts reach you" />} padded={false} refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
@@ -65,10 +76,33 @@ export default function NotificationsScreen() {
         {s ? (
           <>
             <SectionLabel>Channels</SectionLabel>
+            {pushProblem ? (
+              <Card kind="amber" tight>
+                <T v="sm" color="#3D2A05">{pushProblem}</T>
+              </Card>
+            ) : null}
             <List>
-              <SwitchRow first title="Push on this phone" sub="Every alert you switch on" value={s.push} onChange={(push) => set({ push })} disabled={save.isPending} />
-              <SwitchRow title="WhatsApp to your number" sub="Red alerts only, through Msgify" value={s.whatsapp} onChange={(whatsapp) => set({ whatsapp })} disabled={save.isPending} />
-              <SwitchRow title="E-mail" sub="Daily brief and weekly review" value={s.email} onChange={(email) => set({ email })} disabled={save.isPending} />
+              <SwitchRow first title="Push on your phones" sub={pushProblem ? 'Saved for when Growtize can send push' : 'Every alert you switch on'} value={s.push} onChange={(push) => set({ push })} disabled={save.isPending} />
+              <SwitchRow
+                title="WhatsApp to your number"
+                sub={s.whatsappNumber ? `Red alerts only, to ${showMobile(s.whatsappNumber)}` : 'Red alerts only. Add your number below first.'}
+                value={s.whatsapp}
+                onChange={(whatsapp) => set({ whatsapp })}
+                disabled={save.isPending || (!s.whatsappNumber && !s.whatsapp)}
+              />
+              <MobileField
+                value={s.whatsappNumber}
+                disabled={save.isPending}
+                onSave={(whatsappNumber) => set(whatsappNumber ? { whatsappNumber } : { whatsappNumber: null, whatsapp: false })}
+                onBad={() => setProblem('Type your own mobile number as 03xx-xxxxxxx.')}
+              />
+              <SwitchRow
+                title="E-mail"
+                sub={emailTo.length ? `Every alert but the brief, to ${emailTo.join(', ')}` : 'Every alert but the brief. No address set: add one in the portal (Settings › Automations).'}
+                value={s.email}
+                onChange={(email) => set({ email })}
+                disabled={save.isPending}
+              />
             </List>
 
             <SectionLabel>Quiet hours</SectionLabel>
@@ -76,7 +110,7 @@ export default function NotificationsScreen() {
               <SwitchRow
                 first
                 title="Quiet hours"
-                sub="No sound or vibration"
+                sub="Push and WhatsApp are held back, not sent later. Alerts still show in the app; e-mail goes at any hour."
                 value={quietOn}
                 onChange={(on) => set(on ? DEFAULT_QUIET : { quietFrom: null, quietTo: null })}
                 disabled={save.isPending}
@@ -87,7 +121,7 @@ export default function NotificationsScreen() {
                   <TimeField label="To" value={s.quietTo ?? ''} onSave={(quietTo) => set({ quietTo })} onBad={() => setProblem('Type the time as 24-hour hh:mm, like 08:00.')} />
                 </View>
               ) : null}
-              <SwitchRow title="Red alerts break through" sub="Website down, cash short, security" value={s.redBreaksThrough} onChange={(redBreaksThrough) => set({ redBreaksThrough })} disabled={save.isPending || !quietOn} />
+              <SwitchRow title="Red alerts break through" sub="Website down, cash short, security: pushed and sent by WhatsApp in quiet hours too" value={s.redBreaksThrough} onChange={(redBreaksThrough) => set({ redBreaksThrough })} disabled={save.isPending || !quietOn} />
             </List>
 
             <SectionLabel>Daily brief and lock screen</SectionLabel>
@@ -95,16 +129,16 @@ export default function NotificationsScreen() {
               <ListRow
                 first
                 title="Daily brief at"
-                sub="Yesterday's numbers and what needs you"
+                sub="A push with yesterday's numbers and what needs you"
                 right={
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Daily brief at ${s.briefAt}. Change`}
+                    accessibilityLabel={s.briefAt ? `Daily brief at ${s.briefAt}. Change` : 'Daily brief off. Change'}
                     onPress={() => setPickBrief(true)}
                     hitSlop={{ top: 8, bottom: 8 }}
                     style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingHorizontal: 12, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.line2 }, pressed && { backgroundColor: colors.surface2 }]}
                   >
-                    <T v="sm" num style={{ fontFamily: fonts.medium }}>{s.briefAt}</T>
+                    <T v="sm" num style={{ fontFamily: fonts.medium }}>{s.briefAt ?? 'Off'}</T>
                     <Icon name="chevronDown" size={14} />
                   </Pressable>
                 }
@@ -122,10 +156,10 @@ export default function NotificationsScreen() {
             const on = s?.briefAt === t;
             return (
               <Pressable
-                key={t}
+                key={t ?? 'off'}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: on }}
-                accessibilityLabel={t}
+                accessibilityLabel={t ?? 'Off'}
                 onPress={() => {
                   set({ briefAt: t });
                   setPickBrief(false);
@@ -135,7 +169,7 @@ export default function NotificationsScreen() {
                 <View style={{ width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: on ? colors.accent : colors.line2, alignItems: 'center', justifyContent: 'center' }}>
                   {on ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent }} /> : null}
                 </View>
-                <T v="body" num>{t}</T>
+                <T v="body" num>{t ?? 'Off: no brief push'}</T>
               </Pressable>
             );
           })}
@@ -143,6 +177,47 @@ export default function NotificationsScreen() {
         <Button title="Cancel" kind="text" onPress={() => setPickBrief(false)} />
       </Sheet>
     </Screen>
+  );
+}
+
+/** The owner's own WhatsApp number, typed and shown as 03xx-xxxxxxx, sent as Growtize keeps it (3xxxxxxxxx). */
+function MobileField({ value, disabled, onSave, onBad }: { value: string | null; disabled: boolean; onSave: (national: string | null) => void; onBad: () => void }) {
+  const shown = showMobile(value);
+  const [text, setText] = useState(shown);
+  const [seen, setSeen] = useState(shown);
+  if (shown !== seen) {
+    setSeen(shown);
+    setText(shown);
+  }
+  const commit = () => {
+    const n = parseMobile(text);
+    if (n === undefined) {
+      setText(shown);
+      onBad();
+    } else if (n !== value) onSave(n);
+    else setText(shown);
+  };
+  return (
+    <View style={{ gap: 6, paddingVertical: 12, paddingHorizontal: 16, borderTopWidth: 1, borderTopColor: colors.sunk }}>
+      <T v="sm" b nativeID="whatsapp-number-label">Your WhatsApp number</T>
+      <TextInput
+        accessibilityLabel="Your WhatsApp number, 03xx-xxxxxxx"
+        accessibilityLabelledBy="whatsapp-number-label"
+        value={text}
+        onChangeText={(t) => setText(t.replace(/[^\d+ -]/g, '').slice(0, 16))}
+        onBlur={commit}
+        onSubmitEditing={commit}
+        editable={!disabled}
+        keyboardType="phone-pad"
+        autoComplete="tel"
+        textContentType="telephoneNumber"
+        maxLength={16}
+        placeholder="03xx-xxxxxxx"
+        placeholderTextColor={colors.faint}
+        style={{ height: TOUCH, borderWidth: 1, borderColor: colors.line2, borderRadius: radius.md, paddingHorizontal: 14, fontFamily: fonts.regular, fontSize: 16, color: colors.fg, fontVariant: ['tabular-nums'] }}
+      />
+      <T v="xs" muted>Your own number only. Red alerts never carry customer names or phones.</T>
+    </View>
   );
 }
 

@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { getToday } from '@/api/owner';
 import { useStore } from '@/lib/stores';
-import { change, dayLine, hours, pct, rs, rsShort, toNumber, count } from '@/lib/format';
+import { change, count, date, dayLine, hours, pct, rs, rsShort, toNumber } from '@/lib/format';
 import { Banner, Bar, Button, Card, CardHead, Divider, ErrorState, Grid, IconButton, Loading, MeButton, Pill, Row, Screen, Stack, Tile } from '@/ui/components';
 import { Legend, PairBars } from '@/ui/charts';
 import { StoreChips } from '@/ui/StoreChips';
@@ -53,7 +53,7 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
           <T v="eyebrow">Sales today so far</T>
           <T v="kpiL" style={{ fontSize: 38, lineHeight: 42 }}>{rs(s.today.sales)}</T>
           <Row wrap>
-            <T v="sm" muted>{`${count(s.today.orders)} orders · avg ${rs(s.today.avgOrder)}`}</T>
+            <T v="sm" muted>{s.today.avgOrder === null ? `${count(s.today.orders)} orders` : `${count(s.today.orders)} orders · avg ${rs(s.today.avgOrder)}`}</T>
             <Pill tone={up ? 'ok' : 'bad'}>{`${change(toNumber(s.today.sales), toNumber(s.sameWeekdayLastWeek.sales))} vs same day last week`}</Pill>
           </Row>
         </Stack>
@@ -116,7 +116,7 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
           <Stack gap={0}><T v="kpi">{pct(d.couriers.returnedPct)}</T><T v="xs" muted>returned</T></Stack>
           <Stack gap={0}><T v="kpi" tone={d.couriers.silent ? 'warn' : undefined}>{count(d.couriers.silent)}</T><T v="xs" muted>silent 5+ days</T></Stack>
         </Grid>
-        <T v="sm" muted>COD couriers owe <T v="sm" b num>{rsShort(d.couriers.codOwed)}</T>{` · ${rsShort(d.couriers.codOver14Days)} over 14 days`}</T>
+        <T v="sm" muted>COD couriers owe <T v="sm" b num>{rsShort(d.couriers.codOwed)}</T>{` · ${rsShort(d.couriers.codOver15Days)} over 15 days`}</T>
       </Card>
 
       {d.courierPayments?.count ? (
@@ -126,7 +126,8 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
             <T v="kpi">{rs(d.courierPayments.expectedTotal)}</T>
             <Pill tone="warn">{d.courierPayments.count === 1 ? '1 payment to confirm' : `${d.courierPayments.count} payments to confirm`}</Pill>
           </Row>
-          <T v="sm" muted>{d.courierPayments.items.map((p) => `${p.courier} ${rs(p.amount)}`).join(' · ')}</T>
+          {d.courierPayments.overdue ? <T v="sm" b tone="bad">{d.courierPayments.overdue === 1 ? '1 overdue' : `${d.courierPayments.overdue} overdue`}</T> : null}
+          <T v="sm" muted>{d.courierPayments.items.map((p) => `${p.courier}${p.amount === null ? '' : ` ${rs(p.amount)}`}${p.overdue ? ' (overdue)' : ''}`).join(' · ')}</T>
         </Card>
       ) : null}
 
@@ -139,14 +140,17 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
         </Row>
       </Card>
 
-      <Card>
-        <T v="eyebrow">Cash</T>
-        <Row between>
-          <T v="kpi">{rsShort(d.cash.total)}</T>
-          <Pill tone={d.cash.firstShortDay ? 'bad' : 'ok'}>{d.cash.firstShortDay ? `Short on ${d.cash.firstShortDay}` : 'No shortfall in 30 days'}</Pill>
-        </Row>
-        <T v="sm" muted>{`In cash and bank · bills due this week ${rsShort(d.cash.billsDueThisWeek)}`}</T>
-      </Card>
+      {/* null when Growtize cannot work out the cash forecast */}
+      {d.cash ? (
+        <Card onPress={() => router.push({ pathname: '/(tabs)/numbers', params: { tab: 'cash' } })} label="Cash">
+          <CardHead title="Cash" link="Numbers" />
+          <Row between>
+            <T v="kpi">{rsShort(d.cash.total)}</T>
+            <Pill tone={d.cash.firstShortDay ? 'bad' : 'ok'}>{d.cash.firstShortDay ? `Short on ${date(`${d.cash.firstShortDay}T12:00:00Z`)}` : 'No shortfall in 30 days'}</Pill>
+          </Row>
+          <T v="sm" muted>{`In cash and bank · bills due this week ${rsShort(d.cash.billsDueThisWeek)}`}</T>
+        </Card>
+      ) : null}
     </>
   );
 }

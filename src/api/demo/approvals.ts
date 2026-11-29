@@ -1,3 +1,4 @@
+import { ApiError } from '../client';
 import type { ApprovalDecision, ApprovalList, ApprovalRow, ApprovalStatus, Inbox, InboxItem, InboxKind, PriceBatch, RepairRow, RepairState } from '../approvals';
 
 /** Sample data from the design canvas (Approvals, ApprovalDetail, PriceBatch, StockRepair, ApprovalHistory). Not real figures. */
@@ -9,31 +10,37 @@ const decided = new Map<string, { status: ApprovalStatus; note: string | null; a
 const key = (source: InboxItem['source'], id: number) => `${source}:${id}`;
 
 function inboxRows(): InboxItem[] {
+  const order = (id: number) => ({ screen: 'order' as const, id });
   return [
-    { source: 'approval', id: 101, version: 1, kind: 'refund', store: 'Pansari', storeId: 1, title: 'PS-118204', amount: '2450.00', reason: 'Parcel came back damaged; the customer paid by bank transfer.', askedBy: 'Support desk', askedAt: minsAgo(180), needsFingerprint: true },
-    { source: 'approval', id: 102, version: 1, kind: 'refund', store: 'Organic Kitchen', storeId: 2, title: 'OK-20417', amount: '1180.00', reason: 'Wrong jar sent; the customer keeps it.', askedBy: 'Support desk', askedAt: minsAgo(60), needsFingerprint: true },
-    { source: 'approval', id: 103, version: 1, kind: 'discount', store: 'Pansari', storeId: 1, title: 'PS-118377', amount: '800.00', reason: 'Repeat customer, 12 items in one phone order.', askedBy: 'Phone orders', askedAt: minsAgo(52), needsFingerprint: true },
-    { source: 'approval', id: 104, version: 1, kind: 'discount', store: 'Aansa', storeId: 3, title: 'AA-3391', amount: '650.00', reason: 'Matched to the offer on the website.', askedBy: 'Phone orders', askedAt: minsAgo(25), needsFingerprint: true },
-    { source: 'price_batch', id: 31, version: 2, kind: 'price', store: 'Pansari', storeId: 1, title: '14 sizes · avg +6.2%', amount: '38000.00', reason: 'From Market suggestions; 2 sizes go above the market median.', askedBy: 'Catalog', askedAt: minsAgo(120), needsFingerprint: true },
-    { source: 'stock_repair', id: 12, version: 1, kind: 'stock', store: 'Pansari', storeId: 1, title: 'Kalonji Oil 100 ml · 42 → 31', amount: '-6820.00', reason: 'Counted 28-11-2026; 11 bottles short since the last count.', askedBy: 'Stock repair', askedAt: minsAgo(120), needsFingerprint: true },
-    { source: 'approval', id: 105, version: 1, kind: 'points', store: 'Pansari', storeId: 1, title: 'Customer C-20931', amount: '750', reason: 'Goodwill for a delayed order.', askedBy: 'Loyalty desk', askedAt: minsAgo(40), needsFingerprint: true },
+    { source: 'approval', id: 101, version: 1, kind: 'refund', store: 'Pansari', storeId: 1, title: 'Refund of Rs 2,450 on #PS-118204', amount: '2450.00', unit: 'rupees', reason: 'Parcel came back damaged; the customer paid by bank transfer.', askedBy: 'Support desk', askedAt: minsAgo(180), needsFingerprint: true, link: order(90412) },
+    { source: 'approval', id: 102, version: 1, kind: 'refund', store: 'Organic Kitchen', storeId: 2, title: 'Refund of Rs 1,180 on #OK-20417', amount: '1180.00', unit: 'rupees', reason: 'Wrong jar sent; the customer keeps it.', askedBy: 'Support desk', askedAt: minsAgo(60), needsFingerprint: true, link: order(90433) },
+    { source: 'approval', id: 103, version: 1, kind: 'discount', store: 'Pansari', storeId: 1, title: 'Discount of Rs 800 on #PS-118377', amount: '800.00', unit: 'rupees', reason: 'Repeat customer, 12 items in one phone order.', askedBy: 'Phone orders', askedAt: minsAgo(52), needsFingerprint: true, link: order(90455) },
+    { source: 'approval', id: 104, version: 1, kind: 'phone_order', store: 'Aansa', storeId: 3, title: 'Phone order #AA-3391 with Rs 650 off', amount: '650.00', unit: 'rupees', reason: 'Matched to the offer on the website.', askedBy: 'Phone orders', askedAt: minsAgo(25), needsFingerprint: true, link: order(90460) },
+    { source: 'price_batch', id: 31, version: 2, kind: 'price', store: 'Pansari', storeId: 1, title: '14 sizes · avg +6.2%', amount: '38000.00', unit: 'rupees', reason: 'From Market suggestions; 2 sizes go above the market median.', askedBy: 'Catalog', askedAt: minsAgo(120), needsFingerprint: true, link: { screen: 'price_batch', id: 31 } },
+    { source: 'stock_repair', id: 12, version: 1, kind: 'stock', store: null, storeId: null, title: 'Stored stock differs from the old log: Kalonji Oil 100 ml', amount: '-6820.00', unit: 'rupees', reason: null, askedBy: null, askedAt: minsAgo(120), needsFingerprint: true, link: { screen: 'stock_repair', id: 12 } },
+    { source: 'approval', id: 105, version: 1, kind: 'points', store: 'Pansari', storeId: 1, title: '750 points for Customer 20931', amount: '750', unit: 'points', reason: 'Goodwill for a delayed order.', askedBy: 'Loyalty desk', askedAt: minsAgo(40), needsFingerprint: true, link: { screen: 'customer', id: 20931 } },
   ];
 }
 
-/** Oldest asked first, 50 a page, as Growtize answers. */
+/** Oldest asked first, 50 a page, as Growtize answers: counts and totalAmount cover every kind, whatever kind= is. */
 export function demoInbox(kind: InboxKind | undefined, offset: number): Inbox {
-  const rows = inboxRows()
+  const waiting = inboxRows()
     .filter((r) => !decided.has(key(r.source, r.id)))
-    .filter((r) => !kind || r.kind === kind || (kind === 'discount' && r.kind === 'phone_order'))
     .sort((a, b) => a.askedAt.localeCompare(b.askedAt));
-  return { rows: rows.slice(offset, offset + 50), total: rows.length };
+  const counts: Inbox['counts'] = { refund: 0, discount: 0, phone_order: 0, points: 0, writeoff: 0, price: 0, stock: 0 };
+  for (const r of waiting) counts[r.kind] += 1;
+  const totalAmount = waiting.filter((r) => r.unit === 'rupees').reduce((a, r) => a + Number(r.amount), 0).toFixed(2);
+  const rows = waiting.filter((r) => !kind || r.kind === kind);
+  return { rows: rows.slice(offset, offset + 50), total: rows.length, counts, totalAmount };
 }
+
+const notFound = (what: string) => new ApiError(404, 'NOT_FOUND', `There is no such ${what}.`);
 
 const pending: ApprovalRow[] = [
   { id: 101, action: 'refund', label: 'Refund', summary: 'Refund of Rs 2,450 on #PS-118204', amount: '2450.00', unit: 'rupees', storeId: 1, store: 'Pansari', entity: { type: 'order', id: 90412, ref: '#PS-118204' }, reason: 'Parcel came back damaged; the customer paid by bank transfer.', requestedBy: 'Support desk', requestedAt: minsAgo(180), status: 'pending', decidedBy: null, decidedAt: null, decisionNote: null, changedSince: false, version: 1 },
   { id: 102, action: 'refund', label: 'Refund', summary: 'Refund of Rs 1,180 on #OK-20417', amount: '1180.00', unit: 'rupees', storeId: 2, store: 'Organic Kitchen', entity: { type: 'order', id: 90433, ref: '#OK-20417' }, reason: 'Wrong jar sent; the customer keeps it.', requestedBy: 'Support desk', requestedAt: minsAgo(60), status: 'pending', decidedBy: null, decidedAt: null, decisionNote: null, changedSince: false, version: 1 },
   { id: 103, action: 'order_discount', label: 'Order discount', summary: 'Discount of Rs 800 on #PS-118377', amount: '800.00', unit: 'rupees', storeId: 1, store: 'Pansari', entity: { type: 'order', id: 90455, ref: '#PS-118377' }, reason: 'Repeat customer, 12 items in one phone order.', requestedBy: 'Phone orders', requestedAt: minsAgo(52), status: 'pending', decidedBy: null, decidedAt: null, decisionNote: null, changedSince: false, version: 1 },
-  { id: 104, action: 'order_discount', label: 'Order discount', summary: 'Discount of Rs 650 on #AA-3391', amount: '650.00', unit: 'rupees', storeId: 3, store: 'Aansa', entity: { type: 'order', id: 90460, ref: '#AA-3391' }, reason: 'Matched to the offer on the website.', requestedBy: 'Phone orders', requestedAt: minsAgo(25), status: 'pending', decidedBy: null, decidedAt: null, decisionNote: null, changedSince: false, version: 1 },
+  { id: 104, action: 'phone_order', label: 'Phone order discount', summary: 'Phone order #AA-3391 with Rs 650 off', amount: '650.00', unit: 'rupees', storeId: 3, store: 'Aansa', entity: { type: 'order', id: 90460, ref: '#AA-3391' }, reason: 'Matched to the offer on the website.', requestedBy: 'Phone orders', requestedAt: minsAgo(25), status: 'pending', decidedBy: null, decidedAt: null, decisionNote: null, changedSince: false, version: 1 },
   { id: 105, action: 'points', label: 'Loyalty points added by hand', summary: '750 points for Customer 20931', amount: '750', unit: 'points', storeId: 1, store: 'Pansari', entity: { type: 'customer', id: 20931, ref: 'Customer 20931' }, reason: 'Goodwill for a delayed order.', requestedBy: 'Loyalty desk', requestedAt: minsAgo(40), status: 'pending', decidedBy: null, decidedAt: null, decisionNote: null, changedSince: false, version: 1 },
 ];
 
@@ -92,6 +99,13 @@ export function demoApprovals(status: ApprovalStatus | 'all' | undefined): Appro
   return { rows, total: rows.length, pending: nowPending.length };
 }
 
+/** GET /approvals/:id: any status; 404 NOT_FOUND when there is none. */
+export function demoApproval(id: number): ApprovalRow {
+  const row = demoApprovals('all').rows.find((r) => r.id === id);
+  if (!row) throw notFound('request');
+  return row;
+}
+
 export function demoApprove(id: number, version: number): ApprovalDecision {
   const r = pending.find((x) => x.id === id);
   decided.set(key('approval', id), { status: 'approved', note: null, at: new Date().toISOString() });
@@ -126,6 +140,7 @@ const batchLines: [string, number, number, number][] = [
 const markup = (cost: number, price: number) => Math.round(((price - cost) / cost) * 10_000) / 100;
 
 export function demoPriceBatch(id: number): PriceBatch {
+  if (id !== 31) throw new ApiError(404, 'LINE_NOT_FOUND', 'There is no such price batch.');
   const status = decided.get(key('price_batch', id))?.status;
   return {
     id,
@@ -210,12 +225,19 @@ export function demoStockRepairs(state: RepairState | undefined): { rows: Repair
   return { rows, total: rows.length };
 }
 
+/** GET /stock-repair/:id: any state; 404 NOT_FOUND when there is none. */
+export function demoStockRepair(id: number): RepairRow {
+  if (id !== repair.id) throw notFound('proposal');
+  const d = decided.get(key('stock_repair', repair.id));
+  return d ? { ...repair, state: d.status === 'approved' ? 'approved' : 'rejected', decidedBy: 'Owner', decidedAt: d.at, note: d.note, version: 2 } : repair;
+}
+
 export function demoRepairApprove(id: number, _version: number) {
   decided.set(key('stock_repair', id), { status: 'approved', note: null, at: new Date().toISOString() });
   return { adjustmentId: 7781 };
 }
 
-export function demoRepairReject(id: number, _version: number): { ok: true } {
-  decided.set(key('stock_repair', id), { status: 'rejected', note: null, at: new Date().toISOString() });
+export function demoRepairReject(id: number, _version: number, note: string | null): { ok: true } {
+  decided.set(key('stock_repair', id), { status: 'rejected', note, at: new Date().toISOString() });
   return { ok: true };
 }

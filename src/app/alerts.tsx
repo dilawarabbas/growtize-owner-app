@@ -4,8 +4,8 @@ import { router } from 'expo-router';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { getAlerts, getNotificationSettings, markAlertsRead, type AlertKind, type AlertSeverity, type AlertsPage, type OwnerAlert } from '@/api/settings';
 import { alertHref } from '@/lib/push';
-import { date, time } from '@/lib/format';
-import { AppBar, Button, Card, Chip, ChipRow, Empty, ErrorState, List, Loading, Screen, SectionLabel, Stack } from '@/ui/components';
+import { date, dateTime, time } from '@/lib/format';
+import { AppBar, Button, Card, Chip, ChipRow, Empty, ErrorState, List, Loading, Pill, Screen, SectionLabel, Stack } from '@/ui/components';
 import { Icon } from '@/ui/Icon';
 import { T } from '@/ui/Text';
 import { colors, fonts } from '@/ui/theme';
@@ -34,13 +34,14 @@ export default function Alerts() {
 
   const q = useInfiniteQuery({
     queryKey: ['alerts', kind],
+    // paged by id (`before` = the last page's `next`), so alerts arriving meanwhile do not shift the pages
     queryFn: ({ pageParam }) => getAlerts(kind, pageParam),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.nextBefore,
+    initialPageParam: null as number | null,
+    getNextPageParam: (last) => last.next ?? undefined,
   });
   const quiet = useQuery({ queryKey: ['notification-settings'], queryFn: getNotificationSettings });
 
-  const items = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
+  const items = useMemo(() => q.data?.pages.flatMap((p) => p.rows) ?? [], [q.data]);
   const unread = q.data?.pages[0]?.unread ?? 0;
   const groups = useMemo(() => groupByDay(items), [items]);
 
@@ -51,14 +52,14 @@ export default function Alerts() {
       const now = new Date().toISOString();
       qc.setQueriesData<InfiniteData<AlertsPage>>({ queryKey: ['alerts'] }, (old) => {
         if (!old) return old;
-        const hit = (a: OwnerAlert) => !a.readAt && ('ids' in what ? what.ids.includes(a.id) : a.createdAt <= what.upTo);
-        const marked = old.pages.reduce((n, p) => n + p.items.filter(hit).length, 0);
+        const hit = (a: OwnerAlert) => !a.readAt && ('ids' in what ? what.ids.includes(a.id) : a.id <= what.upTo);
+        const marked = old.pages.reduce((n, p) => n + p.rows.filter(hit).length, 0);
         return {
           ...old,
           pages: old.pages.map((p, i) => ({
             ...p,
             unread: i === 0 ? Math.max(0, p.unread - marked) : p.unread,
-            items: p.items.map((a) => (hit(a) ? { ...a, readAt: now } : a)),
+            rows: p.rows.map((a) => (hit(a) ? { ...a, readAt: now } : a)),
           })),
         };
       });
@@ -75,7 +76,8 @@ export default function Alerts() {
     if (href) router.push(href);
   };
 
-  const newest = items[0]?.createdAt;
+  // newest first: everything up to the first alert of "All" (a filtered list's first is only its kind's newest)
+  const newest = kind === null ? items[0]?.id : undefined;
   const s = quiet.data;
 
   return (
@@ -87,7 +89,11 @@ export default function Alerts() {
         <AppBar
           title="Alerts"
           sub={unread ? `${unread} new · only what needs you` : 'Only what needs you'}
-          actions={unread && newest ? <Button title="Mark all read" kind="text" onPress={() => read.mutate({ upTo: newest })} /> : null}
+          actions={
+            unread && items.some((a) => !a.readAt) ? (
+              <Button title="Mark all read" kind="text" onPress={() => read.mutate(newest !== undefined ? { upTo: newest } : { ids: items.filter((a) => !a.readAt).map((a) => a.id) })} />
+            ) : null
+          }
         />
       }
     >
@@ -120,7 +126,7 @@ export default function Alerts() {
             <Icon name="moon" size={20} color={colors.accentDark} />
             <T v="sm" color={colors.onAccentSoft} style={{ flex: 1 }}>
               {s.quietFrom && s.quietTo
-                ? `Quiet hours ${s.quietFrom} to ${s.quietTo}. ${s.redBreaksThrough ? 'Red alerts still come through.' : 'Nothing comes through.'}`
+                ? `Quiet hours ${s.quietFrom} to ${s.quietTo}: push and WhatsApp are held back, not sent later; alerts still show here. ${s.redBreaksThrough ? 'Red alerts still come through.' : 'Red alerts are held back too.'}`
                 : 'Quiet hours are off. Alerts come through at any time.'}
             </T>
             <T v="sm" b color={colors.accent}>Change</T>
@@ -134,10 +140,11 @@ export default function Alerts() {
 function AlertRow({ a, first, onPress }: { a: OwnerAlert; first: boolean; onPress: () => void }) {
   const sv = SEVERITY[a.severity];
   const isNew = !a.readAt;
+  const resolved = a.resolvedAt !== null;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${isNew ? 'New. ' : ''}${sv.word}. ${a.title}. ${a.text}. ${time(a.createdAt)}`}
+      accessibilityLabel={`${isNew ? 'New. ' : ''}${resolved ? 'Resolved. ' : ''}${sv.word}. ${a.title}. ${a.text}. ${time(a.createdAt)}${resolved ? `. Resolved at ${time(a.resolvedAt)}` : ''}`}
       onPress={onPress}
       style={({ pressed }) => [
         { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 12, paddingHorizontal: 16, minHeight: 56 },
@@ -145,8 +152,8 @@ function AlertRow({ a, first, onPress }: { a: OwnerAlert; first: boolean; onPres
         pressed && { backgroundColor: colors.surface2 },
       ]}
     >
-      <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: sv.bg, alignItems: 'center', justifyContent: 'center' }}>
-        <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: sv.dot }} />
+      <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: resolved ? colors.sunk : sv.bg, alignItems: 'center', justifyContent: 'center' }}>
+        {resolved ? <Icon name="check" size={18} color={colors.muted} /> : <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: sv.dot }} />}
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
@@ -154,6 +161,11 @@ function AlertRow({ a, first, onPress }: { a: OwnerAlert; first: boolean; onPres
           <T v="xs" muted num>{time(a.createdAt)}</T>
         </View>
         <T v="sm" muted>{a.text}</T>
+        {resolved ? (
+          <View style={{ alignSelf: 'flex-start', marginTop: 2 }}>
+            <Pill tone="ok">{`Resolved ${date(a.resolvedAt) === date(a.createdAt) ? time(a.resolvedAt) : dateTime(a.resolvedAt)}`}</Pill>
+          </View>
+        ) : null}
       </View>
     </Pressable>
   );

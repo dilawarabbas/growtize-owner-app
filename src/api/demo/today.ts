@@ -1,6 +1,6 @@
 import type { Today } from '../owner';
 
-/** Sample data from the design canvas. Not real figures. */
+/** Sample data from the design canvas. Not real figures. Store 3 shows Today without a cash forecast (cash: null). */
 const all: Today = {
   asOf: new Date().toISOString(),
   sales: {
@@ -15,13 +15,14 @@ const all: Today = {
   },
   approvals: { count: 7, total: '18450.00', oldestHours: 3 },
   operations: { toVerify: 42, toPack: 63, toBook: 18, oldestHours: { toVerify: 2.1, toPack: 5.4, toBook: 1.2 }, onHold: 9, notResponding: 14, stuckOverADay: 5 },
-  couriers: { deliveredPct: 86.2, returnedPct: 9.1, silent: 37, codOwed: '1260000.00', codOver14Days: '180000.00' },
+  couriers: { deliveredPct: 86.2, returnedPct: 9.1, silent: 37, codOwed: '1260000.00', codOver15Days: '180000.00' },
   courierPayments: {
     expectedTotal: '618650.00',
     count: 2,
+    overdue: 1,
     items: [
-      { courier: 'Sonic', amount: '486200.00', dueOn: '2026-12-01' },
-      { courier: 'Leopards', amount: '132450.00', dueOn: '2026-11-30' },
+      { id: 4417, courier: 'Leopards', amount: '132450.00', issuedOn: '2026-11-22', overdue: true },
+      { id: 4420, courier: 'Sonic', amount: '486200.00', issuedOn: '2026-11-28', overdue: false },
     ],
   },
   market: { belowCost: 6, roomToRaise: 14, toReview: 9 },
@@ -45,5 +46,6 @@ export function demoToday(store: number | null): Today {
       byHour: all.sales.byHour.map((h) => ({ hour: h.hour, today: m(h.today), lastWeek: m(h.lastWeek) })),
       month: { ...all.sales.month, sales: m(all.sales.month.sales), orders: Math.round(all.sales.month.orders * f), target: m(all.sales.month.target!), paceTarget: m(all.sales.month.paceTarget!), neededPerDay: m(all.sales.month.neededPerDay!) },
     },
+    cash: store === 3 ? null : all.cash,
   };
 }

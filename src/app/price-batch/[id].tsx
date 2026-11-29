@@ -34,9 +34,10 @@ export default function PriceBatchScreen() {
   const bid = Number(id);
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['price-batch', bid], queryFn: () => getPriceBatch(bid), enabled: Number.isFinite(bid) });
+  const waiting = q.data?.status === 'pending';
   // the inbox card holds the margin a month at the last 30 days' sales
-  const card = useQuery({ queryKey: ['inbox', 'card', 'price_batch', bid], queryFn: () => getInboxCard('price_batch', bid, 'price'), enabled: Number.isFinite(bid) });
-  const b = q.data;
+  const card = useQuery({ queryKey: ['inbox', 'card', 'price_batch', bid], queryFn: () => getInboxCard('price_batch', bid, 'price'), enabled: Number.isFinite(bid) && waiting });
+  const b = q.data ?? null;
 
   const [all, setAll] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -93,7 +94,7 @@ export default function PriceBatchScreen() {
   });
 
   const avg = b ? averageChange(b) : null;
-  const margin = card.data?.amount ?? null;
+  const margin = waiting ? (card.data?.amount ?? null) : null;
   const shown = b ? (all ? b.lines : b.lines.slice(0, FIRST)) : [];
   const open = b?.status === 'pending' || b?.status === 'draft';
 
@@ -105,6 +106,7 @@ export default function PriceBatchScreen() {
     >
       {q.isPending ? <Loading /> : null}
       {q.isError ? <ErrorState error={q.error} onRetry={() => void q.refetch()} /> : null}
+      {q.isSuccess && !b ? <Empty title="Not found" detail="Growtize has no such price batch." icon="history" /> : null}
       {b ? (
         <>
           {problem ? (

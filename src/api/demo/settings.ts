@@ -1,193 +1,198 @@
-import type { AlertKind, AlertRule, AlertRules, AlertsPage, Brief, NotificationSettings, OwnerAlert, Targets } from '../settings';
+import { ApiError } from '../client';
+import type { AlertKind, AlertRule, AlertRuleChange, AlertRules, AlertsPage, Brief, NotificationChoices, NotificationSettings, OwnerAlert, Targets } from '../settings';
 
 /** Sample data from the design canvas (Alerts, AlertRules, Notifications, Targets, Brief). Not real figures. */
 
 const pkDay = (offsetDays: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi' }).format(new Date(Date.now() - offsetDays * 86400_000));
-const at = (offsetDays: number, hhmm: string) => `${pkDay(offsetDays)}T${hhmm}:00+05:00`;
+const at = (offsetDays: number, hhmm: string) => new Date(`${pkDay(offsetDays)}T${hhmm}:00+05:00`).toISOString();
 
 /* ---------- alerts ---------- */
 
-let readIds = new Set<number>([4, 5, 6, 7, 8, 9]);
+let readUpTo = 0;
+let readIds = new Set<number>([5, 6]);
 
-const alerts = (): OwnerAlert[] =>
-  [
-    { id: 1, key: 'no_website_orders', kind: 'operations', severity: 'red', title: 'No Aansa website orders for 2 h 10 m', text: 'Usually 6 an hour at this time. The website may be down.', link: { screen: 'today' }, createdAt: at(0, '15:32') },
-    { id: 2, key: 'courier_payment_created', kind: 'money', severity: 'green', title: 'Sonic made a payment: Rs 486,200', text: 'Cheque 004417 · 212 orders · expected in your bank by 01-12-2026', link: { screen: 'courier_payment', id: 'cp-004417' }, createdAt: at(0, '15:28') },
-    { id: 3, key: 'returns_city_high', kind: 'couriers', severity: 'red', title: 'Returns in Hyderabad at 24% this week', text: 'Sonic · 38 of 158 parcels. Leopards returns 12% there.', link: { screen: 'couriers' }, createdAt: at(0, '13:05') },
-    { id: 4, key: 'parcels_silent', kind: 'couriers', severity: 'amber', title: '37 parcels silent for 5+ days', text: 'No courier update since 24-11-2026 or earlier.', link: { screen: 'parcels' }, createdAt: at(0, '11:00') },
-    { id: 5, key: 'competitor_below_floor', kind: 'market', severity: 'amber', title: 'Honey 500 g undercut below our floor', text: 'Lowest competitor Rs 1,190 · our floor Rs 1,260', link: { screen: 'market_item', id: 412 }, createdAt: at(0, '06:10') },
-    { id: 6, key: 'daily_brief', kind: 'operations', severity: 'info', title: 'Daily brief: 212 orders, Rs 1.90 m', text: 'Saturday 28-11-2026 · +6% against last Saturday', link: { screen: 'brief', id: pkDay(2) }, createdAt: at(1, '08:00') },
-    { id: 7, key: 'courier_payment_received', kind: 'money', severity: 'green', title: 'Leopards payment marked received', text: 'Rs 98,300 · cheque 77790 · by you', link: { screen: 'courier_payments' }, createdAt: at(1, '17:44') },
-    { id: 8, key: 'new_device_sign_in', kind: 'security', severity: 'info', title: 'New sign-in on this phone', text: 'Pixel 8 · Lahore · if this was not you, sign it out', link: { screen: 'devices' }, createdAt: at(1, '09:20') },
-    { id: 9, key: 'backup_done', kind: 'operations', severity: 'green', title: 'Nightly backup finished', text: 'Saved off-site at 03:12', link: null, createdAt: at(1, '03:12') },
-  ]
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .map((a) => ({ ...a, kind: a.kind as AlertKind, severity: a.severity as OwnerAlert['severity'], readAt: readIds.has(a.id) ? a.createdAt : null }));
+type Sample = Omit<OwnerAlert, 'readAt' | 'resolvedAt'> & { resolved?: string };
 
-export function alertsPage(kind: AlertKind | null, before?: string): AlertsPage {
-  const all = alerts();
-  const items = all.filter((a) => (!kind || a.kind === kind) && (!before || a.createdAt < before));
-  return { items, unread: all.filter((a) => !a.readAt).length, nextBefore: null };
-}
-
-export function markRead(what: { ids: number[] } | { upTo: string }) {
-  const all = alerts();
-  const ids = 'ids' in what ? what.ids : all.filter((a) => a.createdAt <= what.upTo).map((a) => a.id);
-  readIds = new Set([...readIds, ...ids]);
-}
-
-/* ---------- alert rules ---------- */
-
-const days = (ns: number[], word: (n: number) => string) => ns.map((n) => ({ value: n, text: word(n) }));
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-
-const ruleDefs: Omit<AlertRule, 'on' | 'limitText'>[] = [
-  { key: 'courier_payment_created', group: 'money', label: 'A courier creates a payment (cheque)', locked: false, limit: null, choices: [] },
-  { key: 'courier_payment_late', group: 'money', label: 'A courier payment is late', locked: false, limit: 1, choices: days([1, 2, 3, 5], (n) => `${plural(n, 'day')} after it was due`) },
-  { key: 'cash_short', group: 'money', label: 'Cash will run short', locked: false, limit: 7, choices: days([3, 7, 14, 30], (n) => `within ${n} days`) },
-  { key: 'approval_waiting', group: 'money', label: 'An approval waits too long', locked: false, limit: 2, choices: days([1, 2, 4, 8], (n) => `over ${plural(n, 'hour')}`) },
-  { key: 'sales_below_normal', group: 'operations', label: 'Sales are below normal', locked: false, limit: 20, choices: days([10, 20, 30, 40], (n) => `${n}% under by 18:00`) },
-  { key: 'no_website_orders', group: 'operations', label: 'No website orders', locked: false, limit: 2, choices: days([1, 2, 3, 4], (n) => `for ${plural(n, 'hour')}, 09:00 to 23:00`) },
-  { key: 'order_waiting', group: 'operations', label: 'An order waits too long', locked: false, limit: 4, choices: days([2, 4, 6, 8], (n) => `over ${n} hours to verify or pack`) },
-  { key: 'orders_stuck', group: 'operations', label: 'Orders are stuck', locked: false, limit: 1, choices: days([1, 2, 3], (n) => `over ${plural(n, 'day')}`) },
-  { key: 'returns_city_high', group: 'couriers', label: 'Returns are high in a city', locked: false, limit: 20, choices: days([15, 20, 25, 30], (n) => `over ${n}% this week`) },
-  { key: 'parcels_silent', group: 'couriers', label: 'Parcels go silent', locked: false, limit: 5, choices: days([3, 5, 7, 10], (n) => `no news for ${n} days`) },
-  { key: 'courier_refuses_tracking', group: 'couriers', label: 'A courier refuses tracking', locked: false, limit: null, choices: [] },
-  { key: 'competitor_below_floor', group: 'market', label: 'A competitor goes below our floor', locked: false, limit: null, choices: [] },
-  { key: 'selling_below_cost', group: 'market', label: 'We sell below our cost', locked: false, limit: null, choices: [] },
-  { key: 'competitor_site_not_read', group: 'market', label: 'A competitor site is not read', locked: false, limit: 2, choices: days([1, 2, 3, 7], (n) => `for ${plural(n, 'day')}`) },
-  { key: 'new_device_sign_in', group: 'security', label: 'The owner signs in on a new device', locked: true, limit: null, choices: [] },
-  { key: 'many_wrong_passwords', group: 'security', label: 'Many wrong passwords', locked: false, limit: 10, choices: days([5, 10, 20], (n) => `${n} in 15 minutes`) },
-  { key: 'role_changed', group: 'security', label: 'A role or right is changed', locked: false, limit: null, choices: [] },
+const samples: Sample[] = [
+  { id: 12, key: 'no_website_orders', kind: 'operations', severity: 'red', title: 'No website orders: Aansa', text: 'No website order at Aansa for 2 open hours (the last at 13:22 on 29-11-2026). The website or its link to Growtize may be down.', link: { screen: 'today', id: null }, createdAt: at(0, '15:32') },
+  { id: 11, key: 'courier_payment_created', kind: 'money', severity: 'green', title: 'Courier payment: Sonic', text: 'Sonic says it paid Rs 486,200 for 212 parcels (PAY-004417, 28-11-2026). Mark it received when the bank confirms.', link: { screen: 'courier_payment', id: 4420 }, createdAt: at(0, '15:28') },
+  { id: 10, key: 'approval_waiting', kind: 'money', severity: 'amber', title: 'Waiting for you: refund', text: 'Refund of Rs 2,450 on #PS-118204 (Pansari) has waited 3 hours.', link: { screen: 'approval', id: 101 }, createdAt: at(0, '14:10') },
+  { id: 9, key: 'city_returns', kind: 'couriers', severity: 'amber', title: 'Returns in Hyderabad: 24%', text: 'Hyderabad: 38 of 158 parcels dispatched in the last 14 days with a known outcome came back (24%).', link: { screen: 'couriers', id: null }, createdAt: at(0, '13:05') },
+  { id: 8, key: 'parcels_silent', kind: 'couriers', severity: 'amber', title: 'Parcels silent', text: '37 parcels with the courier have had no news for 5 days or more (Sonic 29, Leopards 8).', link: { screen: 'parcels', id: null }, createdAt: at(0, '11:00') },
+  { id: 7, key: 'competitor_below_floor', kind: 'market', severity: 'amber', title: 'Below our floor: Honey 500 g', text: 'Honey 500 g (Pansari), a best seller (Rs 312,000 in 30 days), is priced Rs 1,250, below our lowest price without a loss of Rs 1,260; the cheapest competitor asks Rs 1,190.', link: { screen: 'market_size', id: 412 }, createdAt: at(0, '06:10'), resolved: at(0, '12:10') },
+  { id: 6, key: 'daily_brief', kind: 'operations', severity: 'info', title: 'Yesterday: 212 orders, Rs 1,900,000', text: 'Yesterday: 212 orders for Rs 1,900,000; delivered 214, returned 19; Rs 620,000 received from couriers.', link: { screen: 'brief', id: null }, createdAt: at(0, '09:00') },
+  { id: 5, key: 'cash_short', kind: 'money', severity: 'red', title: 'Cash short soon', text: 'The cash forecast goes short on 04-12-2026 (in 5 days): Rs 120,000 short.', link: { screen: 'cash', id: null }, createdAt: at(1, '17:44'), resolved: at(1, '20:05') },
+  { id: 4, key: 'new_device_sign_in', kind: 'security', severity: 'red', title: 'New sign-in on Growtize Pulse', text: 'owner signed in to Growtize Pulse on Pixel 8 at 09:20. Not you? Sign that phone out in Devices.', link: { screen: 'devices', id: null }, createdAt: at(1, '09:20') },
+  { id: 3, key: 'courier_refuses', kind: 'couriers', severity: 'red', title: 'Courier refuses tracking: TCS Lahore', text: 'TCS Lahore refused or did not answer the tracking check at 06:00 on 28-11-2026; its parcels are not being followed.', link: { screen: 'couriers', id: null }, createdAt: at(1, '06:05'), resolved: at(1, '12:00') },
+  { id: 2, key: 'role_changed', kind: 'security', severity: 'amber', title: 'Role changed: Packer', text: 'owner changed the rights of Packer at 18:40.', link: { screen: 'people', id: null }, createdAt: at(2, '18:40') },
+  { id: 1, key: 'competitor_site_not_read', kind: 'market', severity: 'amber', title: 'Competitor site not read: herbalshop.pk', text: 'herbalshop.pk has not been read for 2 days or more (last read 26-11-2026).', link: { screen: 'competitor_sites', id: 3 }, createdAt: at(2, '06:00') },
 ];
 
-const fixedText: Record<string, string> = {
-  courier_payment_created: 'Every one',
-  courier_refuses_tracking: 'any account',
-  competitor_below_floor: 'best sellers only',
-  selling_below_cost: 'any size',
-  new_device_sign_in: 'always',
-  role_changed: 'every change',
-};
+const alerts = (): OwnerAlert[] =>
+  samples.map(({ resolved, ...a }) => ({ ...a, resolvedAt: resolved ?? null, readAt: a.id <= readUpTo || readIds.has(a.id) ? a.createdAt : null }));
 
-let rulesState: { on: Record<string, boolean>; limit: Record<string, number | null>; version: number } = {
-  on: { orders_stuck: false, competitor_site_not_read: false },
-  limit: {},
-  version: 1,
-};
+/** Newest first (by id), `before` an alert id, `next` the last id of the page when more are left. */
+export function alertsPage(kind: AlertKind | null, before: number | null, limit: number): AlertsPage {
+  const all = alerts();
+  const matching = all.filter((a) => (!kind || a.kind === kind) && (before === null || a.id < before));
+  const rows = matching.slice(0, limit);
+  return { rows, unread: all.filter((a) => !a.readAt).length, next: matching.length > limit ? rows[rows.length - 1]!.id : null };
+}
+
+export function markRead(what: { ids: number[] } | { upTo: number }): { read: number; unread: number } {
+  const before = alerts().filter((a) => !a.readAt).length;
+  if ('ids' in what) readIds = new Set([...readIds, ...what.ids]);
+  else readUpTo = Math.max(readUpTo, what.upTo);
+  const unread = alerts().filter((a) => !a.readAt).length;
+  return { read: before - unread, unread };
+}
+
+/* ---------- alert rules (as Growtize's ALERT_RULES) ---------- */
+
+type Def = Omit<AlertRule, 'on' | 'limit' | 'time' | 'from' | 'to'> & { limit: number | null; time?: string; from?: string; to?: string };
+
+const def = (key: string, label: string, kind: AlertKind, severity: AlertRule['severity'], help: string, limit: [AlertRule['unit'], number, number, number] | null, extra: Partial<Def> = {}): Def => ({
+  key,
+  label,
+  kind,
+  severity,
+  help,
+  alwaysOn: false,
+  limit: limit ? limit[1] : null,
+  unit: limit ? limit[0] : null,
+  min: limit ? limit[2] : null,
+  max: limit ? limit[3] : null,
+  ...extra,
+});
+
+const ruleDefs: Def[] = [
+  def('courier_payment_created', 'Courier payment created', 'money', 'green', 'A courier says it paid us: a new expected payment.', null),
+  def('courier_payment_late', 'Courier payment late', 'money', 'amber', 'An expected courier payment not marked received this many days after the courier’s day.', ['days', 5, 1, 60]),
+  def('cash_short', 'Cash short soon', 'money', 'red', 'The cash forecast goes below nothing within this many days.', ['days', 7, 1, 30]),
+  def('approval_waiting', 'Approval waiting', 'money', 'amber', 'An approval request or a price batch has waited for you this many hours.', ['hours', 4, 1, 168]),
+  def('sales_below_normal', 'Sales below normal', 'operations', 'amber', 'By this time, today’s sales are below this share of the same weekday last week up to the same time.', ['percent', 60, 5, 100], { time: '18:00' }),
+  def('no_website_orders', 'No website orders', 'operations', 'red', 'A store’s website has taken no order for this many hours, counting only open hours (the website or its webhook may be down).', ['hours', 3, 1, 48], { from: '10:00', to: '23:00' }),
+  def('order_waiting', 'Order waiting', 'operations', 'amber', 'The oldest order waiting to verify, pack or book has waited this many hours.', ['hours', 6, 1, 168]),
+  def('stuck_orders', 'Stuck orders', 'operations', 'amber', 'Orders not yet with the courier that have not moved for this many days.', ['days', 2, 1, 30]),
+  def('city_returns', 'Returns in a city', 'couriers', 'amber', 'Parcels dispatched in the last 14 days to a city came back more than this share of those with a known outcome (at least 10 known).', ['percent', 30, 5, 100]),
+  def('parcels_silent', 'Parcels silent', 'couriers', 'amber', 'Parcels with the courier that it has said nothing about for this many days.', ['days', 5, 1, 30]),
+  def('courier_refuses', 'Courier refuses tracking', 'couriers', 'red', 'A courier account refused or did not answer the last tracking check.', null),
+  def('competitor_below_floor', 'Competitor below our floor', 'market', 'amber', 'A competitor sells one of our best sellers (this many sizes with most sales in 30 days) below our lowest price.', ['sizes', 20, 1, 200]),
+  def('selling_below_cost', 'Selling below cost', 'market', 'red', 'A size that sold in the last 30 days is priced below its cost.', null),
+  def('competitor_site_not_read', 'Competitor site not read', 'market', 'amber', 'A competitor’s website has not been read for this many days.', ['days', 2, 1, 30]),
+  def('new_device_sign_in', 'New device sign-in', 'security', 'red', 'Someone signed in to Growtize Pulse on a phone. Always on.', null, { alwaysOn: true }),
+  def('wrong_passwords', 'Many wrong passwords', 'security', 'red', 'This many failed sign-ins in 15 minutes, whoever they were for.', ['count', 10, 3, 500]),
+  def('role_changed', 'Role or right changed', 'security', 'amber', 'A role, its rights or limits, or someone’s role was changed, or a person added.', null),
+];
+
+let rulesState: { saved: Record<string, Omit<AlertRuleChange, 'key'>>; version: number } = { saved: { stuck_orders: { on: false }, competitor_site_not_read: { on: false } }, version: 1 };
 
 export function alertRules(): AlertRules {
   return {
     version: rulesState.version,
     rules: ruleDefs.map((d) => {
-      const limit = d.key in rulesState.limit ? (rulesState.limit[d.key] ?? null) : d.limit;
+      const s: Partial<Omit<AlertRuleChange, 'key'>> = rulesState.saved[d.key] ?? {};
       return {
         ...d,
-        limit,
-        on: d.locked || rulesState.on[d.key] !== false,
-        limitText: fixedText[d.key] ?? d.choices.find((c) => c.value === limit)?.text ?? '',
+        on: d.alwaysOn || s.on !== false,
+        limit: s.limit ?? d.limit,
+        ...(d.time !== undefined && { time: s.time ?? d.time }),
+        ...(d.from !== undefined && { from: s.from ?? d.from, to: s.to ?? d.to }),
       };
     }),
   };
 }
 
-export function saveAlertRules(rules: { key: string; on: boolean; limit: number | null }[]): AlertRules {
-  const on = { ...rulesState.on };
-  const limit = { ...rulesState.limit };
-  for (const r of rules) {
-    on[r.key] = r.on;
-    limit[r.key] = r.limit;
+const refuse = (status: number, code: string, title: string) => new ApiError(status, code, title);
+
+/** As Growtize: only the rules sent change; a stale version 409 VERSION_CONFLICT; an always-on rule off 409 ACTION_NOT_ALLOWED. */
+export function saveAlertRules(changes: AlertRuleChange[], version: number): AlertRules {
+  if (version !== rulesState.version) throw refuse(409, 'VERSION_CONFLICT', 'These settings changed a moment ago (on another screen). Reload and try again.');
+  const saved = { ...rulesState.saved };
+  for (const c of changes) {
+    const d = ruleDefs.find((x) => x.key === c.key);
+    if (!d) throw refuse(409, 'ACTION_NOT_ALLOWED', `There is no alert rule "${c.key}".`);
+    if (d.alwaysOn && !c.on) throw refuse(409, 'ACTION_NOT_ALLOWED', `"${d.label}" is always on.`);
+    const { key: _key, ...rest } = c;
+    void _key;
+    saved[c.key] = { ...saved[c.key], ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)) } as Omit<AlertRuleChange, 'key'>;
   }
-  rulesState = { on, limit, version: rulesState.version + 1 };
+  rulesState = { saved, version: rulesState.version + 1 };
   return alertRules();
 }
 
 /* ---------- notification settings ---------- */
 
-let notif: NotificationSettings = {
+let notif: NotificationChoices = {
   push: true,
   whatsapp: true,
-  email: false,
+  email: true,
   quietFrom: '23:00',
   quietTo: '08:00',
   redBreaksThrough: true,
-  briefAt: '08:00',
+  briefAt: '09:00',
   hideAmountsOnLockScreen: false,
+  whatsappNumber: '3001234567',
   version: 1,
 };
 
-export const notificationSettings = (): NotificationSettings => ({ ...notif });
-export function saveNotificationSettings(s: NotificationSettings): NotificationSettings {
+export const notificationSettings = (): NotificationSettings => ({ ...notif, pushServer: 'on', emailTo: ['owner@pansari.pk'] });
+
+export function saveNotificationSettings(s: NotificationChoices): NotificationSettings {
+  if (s.version !== notif.version) throw refuse(409, 'VERSION_CONFLICT', 'These settings changed a moment ago (on another screen). Reload and try again.');
+  if (s.whatsapp && !s.whatsappNumber) throw refuse(409, 'ACTION_NOT_ALLOWED', 'Give your WhatsApp number to have red alerts sent there.');
   notif = { ...s, version: notif.version + 1 };
-  return { ...notif };
+  return notificationSettings();
 }
 
 /* ---------- targets ---------- */
 
-const targetStore: Record<string, Record<number, string>> = {};
-const sample: Record<number, { sales: string; prev: string }> = {
-  1: { sales: '8600000.00', prev: '8100000.00' },
-  2: { sales: '1300000.00', prev: '1200000.00' },
-  3: { sales: '600000.00', prev: '540000.00' },
-};
+const STORES: Record<number, string> = { 1: 'Pansari', 2: 'Organic Kitchen', 3: 'Aansa' };
+const sample: Record<number, string> = { 1: '8600000.00', 2: '1300000.00', 3: '600000.00' };
+/** month → its saved targets and version (a month never saved: version 0, the sample targets for this month only) */
+const targetStore: Record<string, { stores: Record<number, string | null>; version: number }> = {};
 
-function prevMonth(month: string): string {
-  const [y, m] = month.split('-').map(Number);
-  const d = new Date(Date.UTC(y ?? 2026, (m ?? 1) - 2, 1));
-  return d.toISOString().slice(0, 7);
-}
-
-let targetsVersion = 1;
 export function targets(month: string): Targets {
   const saved = targetStore[month];
+  const thisMonth = pkDay(0).slice(0, 7);
   return {
     month,
-    version: targetsVersion,
-    stores: [1, 2, 3].map((storeId) => ({
-      storeId,
-      sales: saved?.[storeId] ?? sample[storeId]?.sales ?? null,
-      previous: { month: prevMonth(month), sales: sample[storeId]?.prev ?? '0.00', throughDay: 29 },
-    })),
+    version: saved?.version ?? 0,
+    stores: [1, 2, 3].map((storeId) => ({ storeId, store: STORES[storeId]!, sales: saved ? (saved.stores[storeId] ?? null) : month === thisMonth ? (sample[storeId] ?? null) : null })),
   };
 }
 
-export function saveTargets(month: string, stores: { storeId: number; sales: string }[]): Targets {
-  targetStore[month] = Object.fromEntries(stores.map((s) => [s.storeId, s.sales]));
-  targetsVersion += 1;
+export function saveTargets(month: string, stores: { storeId: number; sales: string | null }[], version: number): Targets {
+  if (version !== (targetStore[month]?.version ?? 0)) throw refuse(409, 'VERSION_CONFLICT', 'Someone changed this month’s targets a moment ago. Reload and try again.');
+  targetStore[month] = { stores: Object.fromEntries(stores.map((s) => [s.storeId, s.sales])), version: version + 1 };
   return targets(month);
 }
 
-/* ---------- daily brief ---------- */
+/* ---------- daily brief (OwnerSummaryData) ---------- */
 
-export function brief(): Brief {
+export function brief(day?: string): Brief {
   return {
-    day: '2026-11-28',
-    sentAt: '2026-11-29T08:00:00+05:00',
-    sales: {
-      total: '1900000.00',
+    day: day ?? pkDay(1),
+    taken: {
       orders: 212,
-      avgOrder: '8962.00',
-      sameWeekdayLastWeek: '1792000.00',
-      byStore: [
-        { storeId: 1, name: 'Pansari', orders: 171, sales: '1560000.00' },
-        { storeId: 2, name: 'Organic Kitchen', orders: 28, sales: '240000.00' },
-        { storeId: 3, name: 'Aansa', orders: 13, sales: '100000.00' },
+      amount: '1900000.00',
+      bySource: [
+        { source: 'website', orders: 151, amount: '1372000.00' },
+        { source: 'phone', orders: 38, amount: '356000.00' },
+        { source: 'whatsapp', orders: 23, amount: '172000.00' },
       ],
     },
-    delivered: 214,
-    returned: 19,
-    moneyReceived: '620000.00',
-    approvals: { approved: 5, rejected: 1 },
-    bestSellers: [
-      { name: 'Kalonji Oil 100 ml', sold: 64 },
-      { name: 'Honey 500 g', sold: 41 },
-      { name: 'Moringa Powder 200 g', sold: 33 },
-    ],
-    lookAt: [
-      '63 orders waiting to pack; the oldest has waited 5.4 hours.',
-      'Sonic’s payment of Rs 486,200 is due in your bank by 01-12-2026.',
-      'Honey 500 g: a competitor is now below our floor.',
-    ],
-    approvalsWaiting: 7,
+    delivered: { orders: 214, amount: '1932000.00' },
+    cancelled: { orders: 9, amount: '61000.00' },
+    returned: { orders: 19, amount: '148000.00' },
+    collected: { orders: 288, amount: '620000.00' },
+    held: { items: 3, amount: '8400.00' },
+    stuck: { inTransit: 12, toVerify: 4, toPack: 7 },
+    belowZero: { items: 2, names: ['Kalonji Oil 100 ml', 'Rose Water 250 ml'] },
+    lowStock: 6,
+    failedMessages: 3,
+    monthClose: ['October 2026 has 2 draft journal entries.'],
+    approvals: 7,
+    courierPayments: { expected: 2, amount: '618650.00', oldest: '2026-11-22', overdue: 1, disputed: 0 },
   };
 }

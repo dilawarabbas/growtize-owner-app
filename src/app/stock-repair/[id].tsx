@@ -2,12 +2,21 @@ import { useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { approveStockRepair, decisionProblem, getStockRepair, invalidateAfterDecision, rejectStockRepair, type RepairRow } from '@/api/approvals';
-import { ago, date, rs, toNumber } from '@/lib/format';
-import { AppBar, Button, Card, Empty, ErrorState, KV, Loading, Row, Screen } from '@/ui/components';
+import { ago, date, dateTime, rs, toNumber } from '@/lib/format';
+import { AppBar, Button, Card, Empty, ErrorState, KV, Loading, Pill, Row, Screen } from '@/ui/components';
 import { T } from '@/ui/Text';
+import { colors, type Tone } from '@/ui/theme';
 import { RejectSheet, ResultSheet } from '@/ui/DecisionSheets';
 
 const UNIT: Record<RepairRow['unit'], string> = { g: 'g', ml: 'ml', pc: 'pieces' };
+
+const STATE: Record<RepairRow['state'], { label: string; tone: Tone }> = {
+  open: { label: 'Waiting', tone: 'warn' },
+  approved: { label: 'Approved', tone: 'ok' },
+  rejected: { label: 'Rejected', tone: 'bad' },
+  reversed: { label: 'Reversed', tone: 'muted' },
+  gone: { label: 'No longer needed', tone: 'muted' },
+};
 
 const qty = (v: string | null) => (v === null ? '–' : toNumber(v).toLocaleString('en-US', { maximumFractionDigits: 3 }));
 /** A cost per base unit: paisa matter below Rs 10. */
@@ -53,6 +62,7 @@ export default function StockRepairScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const rid = Number(id);
   const qc = useQueryClient();
+  // GET /stock-repair/:id: any state, so a push link opens the proposal even after it was decided
   const q = useQuery({ queryKey: ['stock-repair', rid], queryFn: () => getStockRepair(rid), enabled: Number.isFinite(rid) });
   const r = q.data ?? null;
 
@@ -86,7 +96,7 @@ export default function StockRepairScreen() {
   });
 
   const reject = useMutation({
-    mutationFn: ({ x, note }: { x: RepairRow; note: string }) => rejectStockRepair(x.id, x.version, note || null),
+    mutationFn: ({ x, note }: { x: RepairRow; note: string }) => rejectStockRepair(x.id, x.version, note),
     onMutate: () => setRejectError(null),
     onSuccess: () => {
       after();
@@ -109,7 +119,7 @@ export default function StockRepairScreen() {
     <Screen header={<AppBar title="Stock repair" sub={r ? `${r.name} · proposed ${ago(r.foundAt)}` : undefined} />} refreshing={q.isRefetching} onRefresh={() => void q.refetch()}>
       {q.isPending ? <Loading /> : null}
       {q.isError ? <ErrorState error={q.error} onRetry={() => void q.refetch()} /> : null}
-      {q.isSuccess && !r ? <Empty title="Not waiting any more" detail="This fix is no longer open. It may have been decided, or found again with new figures." icon="history" /> : null}
+      {q.isSuccess && !r ? <Empty title="Not found" detail="Growtize has no such stock fix." icon="history" /> : null}
       {r && ev ? (
         <>
           {problem ? (
@@ -171,7 +181,16 @@ export default function StockRepairScreen() {
               </Row>
               <T v="xs" muted center>Each fix is applied on its own, only when you approve it. Approving asks for your fingerprint.</T>
             </>
-          ) : null}
+          ) : (
+            <Card>
+              <Row between>
+                <T v="eyebrow">Decided</T>
+                <Pill tone={STATE[r.state].tone}>{STATE[r.state].label}</Pill>
+              </Row>
+              {r.decidedBy || r.decidedAt ? <T v="sm" muted>{[r.decidedBy ? `by ${r.decidedBy}` : null, r.decidedAt ? dateTime(r.decidedAt) : null].filter(Boolean).join(' · ')}</T> : null}
+              {r.note ? <T v="sm" color={colors.fg2}>{`“${r.note}”`}</T> : null}
+            </Card>
+          )}
 
           <RejectSheet
             visible={rejecting}

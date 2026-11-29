@@ -2,29 +2,30 @@ import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { getBrief, type Brief } from '@/api/settings';
-import { change, count, date, rs, time, toNumber } from '@/lib/format';
+import { count, date, rs } from '@/lib/format';
 import { AppBar, Button, Card, ErrorState, Grid, Loading, Pill, Row, Screen, Stack, Tile } from '@/ui/components';
 import { T } from '@/ui/Text';
 import { colors } from '@/ui/theme';
-
-/** "Rs 1.90 m", "Rs 0.24 m": the brief shows every store in millions so the column lines up. */
-const rsM = (v: string) => `Rs ${(toNumber(v) / 1_000_000).toFixed(2)} m`;
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 /** The brief's day ("2026-11-28") is a calendar date, so read it as one, not as a moment in some time zone. */
 const weekday = (day: string) => WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()] ?? '';
 const dayText = (day: string) => date(`${day}T12:00:00Z`);
+/** "website" → "Website", "phone_order" → "Phone order" */
+const sourceName = (s: string) => {
+  const t = s.replace(/_/g, ' ');
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
 
-/** The daily brief (the morning e-mail's figures): GET /owner/brief?day=. */
+/** The daily brief (the morning e-mail's figures, Growtize's daily summary): GET /owner/brief?day=. */
 export default function BriefScreen() {
   const { day } = useLocalSearchParams<{ day?: string }>();
   const q = useQuery({ queryKey: ['brief', day ?? null], queryFn: () => getBrief(day) });
   const b = q.data;
 
-  const sub = b ? `${weekday(b.day)} ${dayText(b.day)}${b.sentAt ? ` · sent ${time(b.sentAt)}` : ''}` : undefined;
-
   return (
-    <Screen header={<AppBar title="Daily brief" sub={sub} />} refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
+    <Screen header={<AppBar title="Daily brief" sub={b ? `${weekday(b.day)} ${dayText(b.day)}` : undefined} />} refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
       {q.isPending ? <Loading /> : null}
       {q.isError && !b ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : null}
       {b ? <BriefBody b={b} /> : null}
@@ -32,56 +33,70 @@ export default function BriefScreen() {
   );
 }
 
+/** What waits now, in words (the e-mail's "needs attention" lines); empty when nothing does. */
+function lookAt(b: Brief): string[] {
+  const out: string[] = [];
+  const s = b.stuck;
+  if (s.inTransit) out.push(`${plural(s.inTransit, 'parcel')} with the courier over 7 days.`);
+  if (s.toVerify) out.push(`${plural(s.toVerify, 'order')} waiting over a day to be verified.`);
+  if (s.toPack) out.push(`${plural(s.toPack, 'order')} waiting over 2 days to be packed.`);
+  if (b.held.items) out.push(`${plural(b.held.items, 'courier line')} (${rs(b.held.amount)}) waiting for someone in Courier remittances.`);
+  if (b.belowZero.items) out.push(`${plural(b.belowZero.items, 'item')} below zero in stock${b.belowZero.names.length ? `: ${b.belowZero.names.join(', ')}${b.belowZero.items > b.belowZero.names.length ? ', …' : ''}` : ''}.`);
+  if (b.lowStock) out.push(`${plural(b.lowStock, 'item')} below their minimum stock.`);
+  if (b.failedMessages) out.push(`${plural(b.failedMessages, 'customer message')} failed to send.`);
+  out.push(...b.monthClose);
+  if (b.customerData?.newIssues) out.push(`${plural(b.customerData.newIssues, 'new customer-data issue')} this week (${b.customerData.bySection.map((x) => `${x.label} ${count(x.count)}`).join(', ')}).`);
+  return out;
+}
+
 function BriefBody({ b }: { b: Brief }) {
-  const s = b.sales;
-  const up = toNumber(s.total) >= toNumber(s.sameWeekdayLastWeek);
-  const vs = change(toNumber(s.total), toNumber(s.sameWeekdayLastWeek));
+  const cp = b.courierPayments;
+  const look = lookAt(b);
+  const waiting = b.approvals ?? 0;
   return (
     <>
       <Card>
-        <T v="eyebrow">Yesterday</T>
-        <Row wrap gap={10}>
-          <T v="kpiL">{rsM(s.total)}</T>
-          {vs !== '–' ? <Pill tone={up ? 'ok' : 'bad'}>{`${vs} vs last ${weekday(b.day)}`}</Pill> : null}
-        </Row>
-        <T v="sm" muted>{`${count(s.orders)} orders · avg ${rs(s.avgOrder)}`}</T>
-        <View accessibilityRole="list" accessibilityLabel="Sales by store">
-          <TableRow head cells={['Store', 'Orders', 'Sales']} />
-          {s.byStore.map((st) => (
-            <TableRow key={st.storeId} cells={[st.name, count(st.orders), rsM(st.sales)]} label={`${st.name}: ${count(st.orders)} orders, ${rs(st.sales)}`} />
-          ))}
-        </View>
+        <T v="eyebrow">{`${weekday(b.day)} ${dayText(b.day)}`}</T>
+        <T v="kpiL">{rs(b.taken.amount)}</T>
+        <T v="sm" muted>{`${plural(b.taken.orders, 'order')} taken, every store`}</T>
+        {b.taken.bySource.length ? (
+          <View accessibilityRole="list" accessibilityLabel="Orders by source">
+            <TableRow head cells={['Source', 'Orders', 'Amount']} />
+            {b.taken.bySource.map((r) => (
+              <TableRow key={r.source} cells={[sourceName(r.source), count(r.orders), rs(r.amount)]} label={`${sourceName(r.source)}: ${plural(r.orders, 'order')}, ${rs(r.amount)}`} />
+            ))}
+          </View>
+        ) : null}
       </Card>
 
       <Card>
         <T v="eyebrow">What happened</T>
         <Grid cols={2}>
-          <Tile label="Delivered" value={count(b.delivered)} />
-          <Tile label="Came back" value={count(b.returned)} />
-          <Tile label="Money received" value={rsM(b.moneyReceived)} />
-          <Tile label="You approved" value={count(b.approvals.approved)} sub={b.approvals.rejected ? `${count(b.approvals.rejected)} rejected` : 'none rejected'} />
+          <Tile label="Delivered" value={count(b.delivered.orders)} sub={rs(b.delivered.amount)} />
+          <Tile label="Came back" value={count(b.returned.orders)} sub={rs(b.returned.amount)} />
+          <Tile label="Cancelled" value={count(b.cancelled.orders)} sub={rs(b.cancelled.amount)} />
+          <Tile label="Received from couriers" value={rs(b.collected.amount)} sub={plural(b.collected.orders, 'order')} />
         </Grid>
       </Card>
 
-      {b.bestSellers.length ? (
-        <Card>
-          <T v="eyebrow">Best sellers</T>
-          <Stack gap={0}>
-            {b.bestSellers.map((p, i) => (
-              <Row key={p.name} between style={{ paddingVertical: 8, minHeight: 40, borderTopWidth: i ? 1 : 0, borderTopColor: colors.sunk }}>
-                <T v="body" style={{ flex: 1 }}>{p.name}</T>
-                <T v="body" b num>{`${count(p.sold)} sold`}</T>
-              </Row>
-            ))}
-          </Stack>
+      {cp ? (
+        <Card onPress={() => router.push({ pathname: '/(tabs)/couriers', params: { tab: 'payments' } })} label={`Courier payments to confirm: ${rs(cp.amount)}`}>
+          <Row between>
+            <T v="eyebrow">Courier payments to confirm</T>
+            {cp.overdue ? <Pill tone="bad">{`${count(cp.overdue)} overdue`}</Pill> : null}
+          </Row>
+          <T v="kpi">{rs(cp.amount)}</T>
+          <T v="sm" muted>
+            {[plural(cp.expected, 'payment'), cp.disputed ? `${count(cp.disputed)} disputed` : null, cp.oldest ? `oldest ${dayText(cp.oldest)}` : null].filter(Boolean).join(' · ')}
+          </T>
         </Card>
       ) : null}
 
-      {b.lookAt.length ? (
+      {look.length ? (
         <Card kind="amber">
           <T v="eyebrow" color="#6E4300">Worth a look today</T>
           <Stack gap={6}>
-            {b.lookAt.map((line) => (
+            {look.map((line) => (
               <Row key={line} top gap={8}>
                 <T v="sm" color="#3D2A05">•</T>
                 <T v="sm" color="#3D2A05" style={{ flex: 1 }}>{line}</T>
@@ -89,14 +104,14 @@ function BriefBody({ b }: { b: Brief }) {
             ))}
           </Stack>
         </Card>
-      ) : null}
+      ) : (
+        <Card kind="mint" tight>
+          <T v="sm" color={colors.onAccentSoft}>Nothing else needs attention.</T>
+        </Card>
+      )}
 
       <Row gap={8}>
-        <Button
-          flex={1}
-          title={b.approvalsWaiting === 1 ? '1 approval waiting' : b.approvalsWaiting ? `${b.approvalsWaiting} approvals waiting` : 'Approvals'}
-          onPress={() => router.push('/(tabs)/approvals')}
-        />
+        <Button flex={1} title={waiting === 1 ? '1 approval waiting' : waiting ? `${waiting} approvals waiting` : 'Approvals'} onPress={() => router.push('/(tabs)/approvals')} />
         <Button flex={1} title="Full numbers" kind="secondary" onPress={() => router.push('/(tabs)/numbers')} />
       </Row>
     </>

@@ -75,6 +75,33 @@ describe('the API client', () => {
     expect(hooks.refresh).toHaveBeenCalledTimes(1);
   });
 
+  it('never runs a second refresh: a 401 for a call sent before another call refreshed retries with the new token', async () => {
+    let answerA: (v: unknown) => void = () => undefined;
+    fetchMock.mockImplementationOnce(() => new Promise((r) => (answerA = r))); // call A, sent with access-1
+    const a = api.get('/a');
+    // call B is answered first: TOKEN_EXPIRED, one refresh, retried
+    fetchMock.mockResolvedValueOnce(json(401, { code: 'TOKEN_EXPIRED' })).mockResolvedValueOnce(json(200, { b: 1 }));
+    hooks.refresh.mockImplementation(async () => {
+      session.setAccess('access-2');
+      return true;
+    });
+    await expect(api.get('/b')).resolves.toEqual({ b: 1 });
+    // now A's answer arrives: TOKEN_EXPIRED for access-1, which is already replaced
+    fetchMock.mockResolvedValueOnce(json(200, { a: 1 }));
+    answerA(json(401, { code: 'TOKEN_EXPIRED' }));
+    await expect(a).resolves.toEqual({ a: 1 });
+    expect(hooks.refresh).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[3][1].headers.Authorization).toBe('Bearer access-2');
+  });
+
+  it('fails as offline, without ending the session, when the refresh has no connection', async () => {
+    session.setAccess(null);
+    hooks.refresh.mockRejectedValue(new ApiError(0, 'NETWORK', 'No connection.'));
+    await expect(api.get('/auth/me')).rejects.toMatchObject({ code: 'NETWORK' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(hooks.sessionEnded).not.toHaveBeenCalled();
+  });
+
   it('ends the session when the refresh fails', async () => {
     fetchMock.mockResolvedValue(json(401, { code: 'TOKEN_EXPIRED', title: 'Sign in' }));
     hooks.refresh.mockResolvedValue(false);

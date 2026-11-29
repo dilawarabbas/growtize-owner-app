@@ -17,9 +17,9 @@ type Props = { store: StoreId | null };
 export function Cash({ store }: Props) {
   const forecast = useQuery({ queryKey: ['cash', store, 'forecast'], queryFn: () => getCashForecast(store) });
   const cod = useQuery({ queryKey: ['cash', store, 'cod-ageing'], queryFn: () => getCodAgeing(store) });
-  // the same query as the Today screen (shared cache): the courier payments expected
+  // the same query as the Today screen (shared cache): the courier payments expected (every store's: a courier's money
+  // is the company's). Today's answer may say null for it, and for its cash figures (read here from the forecast instead)
   const today = useQuery({ queryKey: ['today', store], queryFn: () => getToday(store) });
-  // null until Growtize's courier payments are merged (contract §2)
   const cp = today.data?.courierPayments ?? null;
 
   return (
@@ -35,7 +35,7 @@ export function Cash({ store }: Props) {
                 <LineRow
                   first
                   title="Courier payments expected"
-                  sub={`${joinAnd([...new Set(cp.items.map((i) => i.courier))])} · ${cp.count === 1 ? '1 cheque' : `${cp.count} cheques`}`}
+                  sub={[joinAnd([...new Set(cp.items.map((i) => i.courier))]), cp.count === 1 ? '1 payment' : `${count(cp.count)} payments`, cp.overdue ? `${count(cp.overdue)} overdue` : null].filter(Boolean).join(' · ')}
                   right={<T v="sm" num b tone="ok">{`+${rs(cp.expectedTotal)}`}</T>}
                   label={`Courier payments expected: ${rs(cp.expectedTotal)}. Opens courier payments.`}
                   onPress={() => router.push({ pathname: '/(tabs)/couriers', params: { tab: 'payments' } })}
