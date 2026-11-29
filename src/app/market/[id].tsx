@@ -1,10 +1,200 @@
-import { AppBar, Empty, Screen } from '@/ui/components';
+import { useState } from 'react';
+import { View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { cachedSizes, decideMatch, getCompetitorRow, packText, POSITION_LABEL, sizeName, type CompetitorOffer, type CompetitorRow } from '@/api/market';
+import { count, date, rs, rsShort, time, toNumber } from '@/lib/format';
+import { AppBar, Button, Card, Empty, ErrorState, Loading, Pill, Row, Screen, Stack } from '@/ui/components';
+import { Legend } from '@/ui/charts';
+import { T } from '@/ui/Text';
+import { colors, type Tone } from '@/ui/theme';
+import { Table, type Cell } from '@/features/numbers/parts';
 
-// TODO: built from the design canvas screen "Product".
-export default function Placeholder() {
+const POSITION_TONE: Record<CompetitorRow['advice']['position'], Tone> = { cheapest: 'ok', below_market: 'ok', at_market: 'muted', above_market: 'muted', dearest: 'warn', alone: 'muted' };
+
+export default function MarketItemScreen() {
+  const params = useLocalSearchParams<{ id: string; q?: string }>();
+  const id = Number(params.id);
+  const q = params.q ?? '';
+  const qc = useQueryClient();
+  const item = useQuery({ queryKey: ['market', 'item', id, q], queryFn: () => getCompetitorRow(id, q), enabled: Number.isFinite(id) });
+  const cached = cachedSizes(qc).get(id);
+  const r = item.data ?? (item.isPending ? cached : undefined) ?? null;
+  const sales30 = cached?.sales30;
+
+  const title = r ? sizeName(r) : 'Product';
+  const sub = r ? [r.store, sales30 ? `${count(sales30.qty)} sold in 30 days` : null, sales30 ? rsShort(sales30.amount) : null].filter(Boolean).join(' · ') : undefined;
+
   return (
-    <Screen header={<AppBar title="Product"  />}>
-      <Empty title="Product" detail="This screen is being built." />
+    <Screen header={<AppBar title={title} sub={sub} />} refreshing={item.isRefetching} onRefresh={() => item.refetch()}>
+      {item.isPending && !r ? <Loading /> : null}
+      {item.isError && !r ? <ErrorState error={item.error} onRetry={() => item.refetch()} /> : null}
+      {!item.isPending && !item.isError && !r ? <Empty title="No offers for this size" detail="Its competitor matches were rejected or have not been seen for days." icon="tag" /> : null}
+      {r ? <Body r={r} /> : null}
     </Screen>
+  );
+}
+
+function Body({ r }: { r: CompetitorRow }) {
+  const suggested = r.advice.suggested;
+  return (
+    <>
+      <Card>
+        <Row between>
+          <T v="eyebrow">Where we stand</T>
+          <Pill tone={POSITION_TONE[r.advice.position]}>{POSITION_LABEL[r.advice.position]}</Pill>
+        </Row>
+        <Strip r={r} />
+        <Legend items={[{ label: 'below cost', color: colors.badSoft }, { label: 'below floor', color: colors.warnSoft }, { label: 'healthy', color: colors.okSoft }]} />
+      </Card>
+
+      <Costs r={r} />
+      <Offers r={r} />
+
+      {suggested ? (
+        <Button
+          title={`Use ${rs(suggested)} in a price draft`}
+          full
+          onPress={() => router.push({ pathname: '/price-draft', params: { store: String(r.storeId), ids: String(r.catalogItemId), prices: suggested } })}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** The price-position strip: cost, floor, lowest competitor, suggested and ours on one line, over the bands. */
+function Strip({ r }: { r: CompetitorRow }) {
+  const cost = r.fullCost === null ? null : toNumber(r.fullCost);
+  const floor = r.advice.floor === null ? null : toNumber(r.advice.floor);
+  const marks: { v: number; label: string; color: string }[] = [];
+  if (cost !== null) marks.push({ v: cost, label: 'cost', color: colors.bad });
+  if (floor !== null && floor !== cost) marks.push({ v: floor, label: 'floor', color: colors.warn });
+  if (r.advice.lowest) marks.push({ v: toNumber(r.advice.lowest), label: 'lowest', color: colors.muted });
+  if (r.advice.suggested) marks.push({ v: toNumber(r.advice.suggested), label: 'suggested', color: colors.ok });
+  marks.push({ v: toNumber(r.price), label: 'ours', color: colors.fg });
+  const vals = marks.map((m) => m.v);
+  const lo = Math.min(...vals) * 0.92;
+  const hi = Math.max(...vals) * 1.04;
+  const at = (v: number) => Math.max(0, Math.min(100, ((v - lo) / (hi - lo || 1)) * 100));
+  const costAt = cost === null ? 0 : at(cost);
+  const floorAt = floor === null ? costAt : Math.max(costAt, at(floor));
+  const words = [
+    cost !== null ? `full cost ${rs(cost)}` : null,
+    floor !== null && floor !== cost ? `floor ${rs(floor)}` : null,
+    r.advice.lowest ? `lowest competitor ${rs(r.advice.lowest)}` : null,
+    r.advice.suggested ? `suggested ${rs(r.advice.suggested)}` : null,
+    r.advice.median ? `median ${rs(r.advice.median)}` : null,
+    `ours ${rs(r.price)}`,
+  ].filter(Boolean).join(', ');
+  const sorted = [...marks].sort((a, b) => a.v - b.v);
+  return (
+    <View accessible accessibilityRole="image" accessibilityLabel={`Price position: ${words}`} style={{ height: 92, marginHorizontal: 30, marginTop: 4 }}>
+      <View style={{ position: 'absolute', left: 0, right: 0, top: 44, height: 6, borderRadius: 3, overflow: 'hidden', flexDirection: 'row' }}>
+        <View style={{ width: `${costAt}%`, backgroundColor: colors.badSoft }} />
+        <View style={{ width: `${floorAt - costAt}%`, backgroundColor: colors.warnSoft }} />
+        <View style={{ flex: 1, backgroundColor: colors.okSoft }} />
+      </View>
+      {sorted.map((m, i) => {
+        const up = i % 2 === 1;
+        const text = (
+          <>
+            <T v="xs" b num color={m.color} numberOfLines={1}>{rs(m.v)}</T>
+            <T v="xs" muted numberOfLines={1}>{m.label}</T>
+          </>
+        );
+        return (
+          <View key={m.label} style={{ position: 'absolute', left: `${at(m.v)}%`, width: 72, marginLeft: -36, alignItems: 'center', top: up ? 0 : 50 }}>
+            {up ? text : null}
+            <View style={{ width: 3, height: up ? 12 : 8, borderRadius: 2, backgroundColor: m.color }} />
+            {up ? null : text}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function Costs({ r }: { r: CompetitorRow }) {
+  if (!r.costs || r.fullCost === null) {
+    return (
+      <Card>
+        <T v="eyebrow">Our cost and floor</T>
+        <T v="sm" muted>This size has no full cost yet: its supplier price or packing is missing in Growtize.</T>
+      </Card>
+    );
+  }
+  const full = toNumber(r.fullCost);
+  const floor = r.advice.floor === null ? null : toNumber(r.advice.floor);
+  const floorLabel = floor === null ? null : floor === full ? 'Floor (full cost: never a loss)' : `Floor (full cost + ${Math.round((floor / full - 1) * 100)}%)`;
+  const rows: Cell[][] = [
+    [{ text: 'Goods', muted: true }, { text: r.costs.purchase === null ? '–' : rs(r.costs.purchase) }],
+    [{ text: 'Packing', muted: true }, { text: rs(r.costs.packing) }],
+    [{ text: 'Other (wastage, shipping in, overhead)', muted: true }, { text: rs(r.costs.other) }],
+    [{ text: 'Full cost', bold: true }, { text: rs(full), bold: true }],
+    ...(floorLabel && floor !== null ? [[{ text: floorLabel }, { text: rs(floor) }]] : []),
+    ...(r.advice.beatCheapest ? [[{ text: 'Price to beat the cheapest' }, { text: rs(r.advice.beatCheapest) }]] : []),
+  ];
+  return (
+    <Card>
+      <T v="eyebrow">Our cost and floor</T>
+      <Table rows={rows} label="Our cost and floor" />
+    </Card>
+  );
+}
+
+function seenText(iso: string): string {
+  const today = date(new Date());
+  const yesterday = date(new Date(Date.now() - 86_400_000));
+  if (date(iso) === today) return `today ${time(iso)}`;
+  if (date(iso) === yesterday) return 'yesterday';
+  return date(iso);
+}
+
+function Offers({ r }: { r: CompetitorRow }) {
+  const qc = useQueryClient();
+  const [decided, setDecided] = useState<Record<number, 'confirmed' | 'rejected'>>({});
+  const decide = useMutation({
+    mutationFn: (v: { matchId: number; state: 'confirmed' | 'rejected' }) => decideMatch(v.matchId, v.state),
+    onSuccess: (_d, v) => {
+      setDecided((d) => ({ ...d, [v.matchId]: v.state }));
+      qc.invalidateQueries({ queryKey: ['market'] });
+      qc.invalidateQueries({ queryKey: ['today'] });
+    },
+  });
+  // a rejected offer leaves the report on the next read: keep showing it here with what was decided
+  const [kept] = useState<CompetitorOffer[]>(() => r.offers);
+  const offers = [...r.offers, ...kept.filter((k) => decided[k.matchId] === 'rejected' && !r.offers.some((o) => o.matchId === k.matchId))];
+  const ours = packText(r.pack);
+  return (
+    <Card>
+      <T v="eyebrow">Competitor offers</T>
+      {!offers.length ? <T v="sm" muted>No offers seen in the last three days.</T> : null}
+      {offers.map((o) => {
+        const d = decided[o.matchId];
+        const pending = o.state === 'suggested' && !d;
+        const per = o.comparable ? `${rs(o.comparable)} per ${ours}` : rs(o.price);
+        const busy = decide.isPending && decide.variables?.matchId === o.matchId;
+        return (
+          <Stack key={o.matchId} gap={6} style={{ paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.sunk }}>
+            <Row between>
+              <T v="sm" b style={{ flex: 1 }}>{o.competitor}</T>
+              <T v="sm" b num>{per}</T>
+            </Row>
+            <T v="xs" muted>
+              {`${rs(o.price)} for ${packText(o.pack)} · seen ${seenText(o.seen)} · ${o.state === 'confirmed' || d === 'confirmed' ? 'confirmed match' : 'suggested match'}${o.inStock ? '' : ' · out of stock'}`}
+            </T>
+            {o.name ? <T v="xs" muted numberOfLines={2}>{`Their name: ${o.name}`}</T> : null}
+            {pending ? (
+              <Row gap={8}>
+                <Button title="Not the same" kind="secondary" flex={1} disabled={decide.isPending} busy={busy && decide.variables?.state === 'rejected'} onPress={() => decide.mutate({ matchId: o.matchId, state: 'rejected' })} />
+                <Button title="Same product" kind="tonal" flex={1} disabled={decide.isPending} busy={busy && decide.variables?.state === 'confirmed'} onPress={() => decide.mutate({ matchId: o.matchId, state: 'confirmed' })} />
+              </Row>
+            ) : null}
+            {d ? <T v="xs" b tone={d === 'confirmed' ? 'ok' : 'bad'}>{d === 'confirmed' ? 'Confirmed as the same product' : 'Marked as not the same product'}</T> : null}
+          </Stack>
+        );
+      })}
+      {decide.isError ? <ErrorState error={decide.error} /> : null}
+    </Card>
   );
 }

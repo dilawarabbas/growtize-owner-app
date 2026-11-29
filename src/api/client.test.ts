@@ -29,7 +29,7 @@ describe('the API client', () => {
   beforeEach(() => {
     fetchMock.mockReset();
     Object.values(hooks).forEach((h) => h.mockReset());
-    global.fetch = fetchMock as unknown as typeof fetch;
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
     setClientHooks(hooks);
     session.setAccess('access-1');
   });
