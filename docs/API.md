@@ -1,8 +1,10 @@
 # Growtize APIs used by the app
 
-Everything is under `https://portal.growtize.com/api/v2`, and every call is authenticated. The full request to Growtize,
-with request and response shapes, is growtize-node `docs/prompts/GROWTIZE-PULSE-APIS.md`. Status as of 29-11-2026
-(Growtize `main`):
+Everything is under `https://portal.growtize.com/api/v2`, and every call is authenticated. **The app codes against
+Growtize's final contract: growtize-node `docs/contracts/GROWTIZE-PULSE-API.md`** (branch `feat/da-pulse-auth`; it lists
+15 changes from the original request, e.g. 401 codes `TOKEN_EXPIRED` / `SIGN_IN_REQUIRED` / `BEARER_NOT_ALLOWED`,
+change-password returning new tokens, no city on devices, fingerprint also on rejecting an approval). The original
+request is growtize-node `docs/prompts/GROWTIZE-PULSE-APIS.md`. Status as of 29-11-2026:
 
 - **Exists**: live in Growtize today. The app needs the bearer allowlist (§1) to call it.
 - **Asked**: requested from Growtize, not built yet. The app shows "Not in Growtize yet" until it is live, and demo
@@ -10,9 +12,9 @@ with request and response shapes, is growtize-node `docs/prompts/GROWTIZE-PULSE-
 
 | Area | Call | Status |
 |---|---|---|
-| Sign-in | `POST /auth/device/sign-in`, `/refresh`, `/sign-out`, `/key`, `/challenge`, `/confirm` | Asked §1, **the blocker** |
+| Sign-in | `POST /auth/device/sign-in`, `/refresh`, `/sign-out`, `/key`, `/challenge`, `/confirm` | **Built** on `feat/da-pulse-auth`, not yet deployed (the blocker) |
 | Sign-in | `GET /auth/me`, `POST /auth/change-password` | Exists (needs bearer) |
-| Devices | `GET /auth/devices`, `DELETE /auth/devices/:id`, `POST /auth/devices/sign-out-others` | Asked §1 |
+| Devices | `GET /auth/devices`, `DELETE /auth/devices/:id`, `POST /auth/devices/sign-out-others` | **Built** on `feat/da-pulse-auth` |
 | Today | `GET /owner/today` | Asked §2 (built from `/home` and other existing services) |
 | Approvals | `GET /owner/inbox` | Asked §2 |
 | Approvals | `GET /approvals`, `POST /approvals/:id/approve\|reject` | Exists |

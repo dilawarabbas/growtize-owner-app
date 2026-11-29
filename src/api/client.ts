@@ -100,8 +100,11 @@ export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DEL
   if (opts.auth !== false && !session.access()) await refreshOnce();
   let res = await send();
 
+  // Growtize's 401 codes (contract §4): TOKEN_EXPIRED → one refresh is enough; SIGN_IN_REQUIRED or
+  // BEARER_NOT_ALLOWED → the password is needed again
   if (res.status === 401 && opts.auth !== false && !opts.unauthorizedIsAnswer) {
-    if (await refreshOnce()) res = await send();
+    const first = await toError(res.clone());
+    if (first.code === 'TOKEN_EXPIRED' && (await refreshOnce())) res = await send();
     if (res.status === 401) {
       hooks.sessionEnded('expired');
       throw await toError(res);

@@ -44,8 +44,8 @@ describe('the API client', () => {
     expect(init.credentials).toBeUndefined();
   });
 
-  it('refreshes once on 401 and retries', async () => {
-    fetchMock.mockResolvedValueOnce(json(401, { code: 'UNAUTHENTICATED' })).mockResolvedValueOnce(json(200, { ok: 2 }));
+  it('refreshes once on 401 TOKEN_EXPIRED and retries', async () => {
+    fetchMock.mockResolvedValueOnce(json(401, { code: 'TOKEN_EXPIRED' })).mockResolvedValueOnce(json(200, { ok: 2 }));
     hooks.refresh.mockImplementation(async () => {
       session.setAccess('access-2');
       return true;
@@ -76,10 +76,23 @@ describe('the API client', () => {
   });
 
   it('ends the session when the refresh fails', async () => {
-    fetchMock.mockResolvedValue(json(401, { code: 'UNAUTHENTICATED', title: 'Sign in' }));
+    fetchMock.mockResolvedValue(json(401, { code: 'TOKEN_EXPIRED', title: 'Sign in' }));
     hooks.refresh.mockResolvedValue(false);
     await expect(api.get('/approvals')).rejects.toBeInstanceOf(ApiError);
     expect(hooks.sessionEnded).toHaveBeenCalledWith('expired');
+  });
+
+  it.each(['SIGN_IN_REQUIRED', 'BEARER_NOT_ALLOWED'])('sends the person to sign-in on %s without refreshing', async (code) => {
+    fetchMock.mockResolvedValue(json(401, { code, title: 'Sign in' }));
+    await expect(api.get('/approvals')).rejects.toMatchObject({ code });
+    expect(hooks.refresh).not.toHaveBeenCalled();
+    expect(hooks.sessionEnded).toHaveBeenCalledWith('expired');
+  });
+
+  it('keeps the session when a 401 is an answer (wrong current password)', async () => {
+    fetchMock.mockResolvedValueOnce(json(401, { code: 'INVALID_CREDENTIALS', title: 'Wrong password' }));
+    await expect(api.post('/auth/change-password', { current: 'x', next: 'y' }, { unauthorizedIsAnswer: true })).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+    expect(hooks.sessionEnded).not.toHaveBeenCalled();
   });
 
   it('asks for the fingerprint on FINGERPRINT_NEEDED and retries once', async () => {

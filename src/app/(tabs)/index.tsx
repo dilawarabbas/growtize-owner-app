@@ -119,7 +119,7 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
         <T v="sm" muted>COD couriers owe <T v="sm" b num>{rsShort(d.couriers.codOwed)}</T>{` · ${rsShort(d.couriers.codOver14Days)} over 14 days`}</T>
       </Card>
 
-      {d.courierPayments.count ? (
+      {d.courierPayments?.count ? (
         <Card onPress={() => router.push({ pathname: '/(tabs)/couriers', params: { tab: 'payments' } })} label="Expected from couriers">
           <CardHead title="Expected from couriers" link="Payments" />
           <Row between>

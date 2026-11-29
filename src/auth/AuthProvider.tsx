@@ -123,7 +123,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setStatus(await nextStep(r.mustChangePassword));
       },
       async setNewPassword(current, next) {
-        await authApi.changePassword(current, next);
+        const t = await authApi.changePassword(current, next);
+        session.setAccess(t.accessToken, t.accessExpiresAt);
+        await session.setRefreshToken(t.refreshToken);
         setMe((m) => (m ? { ...m, mustChangePassword: false } : m));
         setStatus(await nextStep(false));
       },

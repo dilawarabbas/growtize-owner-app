@@ -24,7 +24,8 @@ export type Today = {
     stuckOverADay: number;
   };
   couriers: { deliveredPct: number; returnedPct: number; silent: number; codOwed: string; codOver14Days: string };
-  courierPayments: { expectedTotal: string; count: number; items: { courier: string; amount: string; dueOn: string }[] };
+  /** null until Growtize's courier-payments service is merged (contract §2) */
+  courierPayments: { expectedTotal: string; count: number; items: { courier: string; amount: string; dueOn: string }[] } | null;
   market: { belowCost: number; roomToRaise: number; toReview: number };
   cash: { total: string; firstShortDay: string | null; billsDueThisWeek: string };
   alertsUnread: number;

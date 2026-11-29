@@ -48,24 +48,32 @@ export async function me(): Promise<Me> {
   return MeSchema.parse(await api.get<unknown>('/auth/me', { demo: () => demoMe }));
 }
 
-export const changePassword = (currentPassword: string, newPassword: string) =>
-  api.post<void>('/auth/change-password', { currentPassword, newPassword }, { demo: () => undefined, unauthorizedIsAnswer: true });
+/** With a bearer token Growtize ends every session and answers a new token pair for this phone (contract change 2). */
+export async function changePassword(current: string, next: string): Promise<Tokens> {
+  const r = await api.post<unknown>('/auth/change-password', { current, next }, { demo: demoTokens, unauthorizedIsAnswer: true });
+  return TokensSchema.parse(r);
+}
 
 /* step-up: a Keystore key that only works after a fingerprint signs Growtize's challenge */
+/** publicKey: X.509 SubjectPublicKeyInfo in base64 (Keystore getPublicKey().getEncoded()); once per session (409 KEY_ALREADY_SET). */
 export const registerKey = (publicKey: string, algorithm: 'ES256' | 'RS256') =>
-  api.post<void>('/auth/device/key', { publicKey, algorithm }, { demo: () => undefined });
+  api.post<{ algorithm: string; keySetAt: string }>('/auth/device/key', { publicKey, algorithm }, { demo: () => ({ algorithm, keySetAt: new Date().toISOString() }) });
 export const challenge = () =>
   api.post<{ challenge: string; expiresAt: string }>('/auth/device/challenge', undefined, { demo: () => ({ challenge: 'demo-challenge', expiresAt: new Date(Date.now() + 60_000).toISOString() }) });
 export const confirm = (c: string, signature: string) =>
   api.post<{ confirmedUntil: string }>('/auth/device/confirm', { challenge: c, signature }, { demo: () => ({ confirmedUntil: new Date(Date.now() + 15 * 60_000).toISOString() }) });
 
 /* devices */
-export type Device = { id: string; kind: 'device' | 'browser'; name: string; model?: string | null; city?: string | null; createdAt: string; lastUsedAt: string; current: boolean };
+/** Contract §1 Devices: no city (no addresses); browser rows have null model, platform and appVersion. */
+export type Device = { id: string | number; kind: 'device' | 'browser'; name: string; model: string | null; platform: string | null; appVersion: string | null; createdAt: string; lastUsedAt: string; current: boolean };
 const demoDevices: Device[] = [
-  { id: 'd1', kind: 'device', name: 'Pixel 8 · Growtize Pulse', city: 'Lahore', createdAt: '2026-11-28T04:20:00Z', lastUsedAt: new Date().toISOString(), current: true },
-  { id: 'd2', kind: 'browser', name: 'Chrome on Mac · portal', city: 'Lahore', createdAt: '2026-11-20T06:00:00Z', lastUsedAt: new Date(Date.now() - 2 * 3600_000).toISOString(), current: false },
-  { id: 'd3', kind: 'device', name: 'Galaxy Tab S9 · Growtize Pulse', city: 'Lahore', createdAt: '2026-11-10T06:00:00Z', lastUsedAt: new Date(Date.now() - 6 * 86400_000).toISOString(), current: false },
+  { id: 'd1', kind: 'device', name: 'Pixel 8 · Growtize Pulse', model: 'android 35', platform: 'android', appVersion: '1.0.0', createdAt: '2026-11-28T04:20:00Z', lastUsedAt: new Date().toISOString(), current: true },
+  { id: 'd2', kind: 'browser', name: 'Chrome on Mac', model: null, platform: null, appVersion: null, createdAt: '2026-11-20T06:00:00Z', lastUsedAt: new Date(Date.now() - 2 * 3600_000).toISOString(), current: false },
+  { id: 'd3', kind: 'device', name: 'Galaxy Tab S9 · Growtize Pulse', model: 'android 34', platform: 'android', appVersion: '1.0.0', createdAt: '2026-11-10T06:00:00Z', lastUsedAt: new Date(Date.now() - 6 * 86400_000).toISOString(), current: false },
 ];
-export const devices = () => api.get<Device[]>('/auth/devices', { demo: () => demoDevices });
-export const endDevice = (id: string) => api.del<void>(`/auth/devices/${encodeURIComponent(id)}`, { demo: () => undefined });
-export const signOutOthers = () => api.post<void>('/auth/devices/sign-out-others', undefined, { demo: () => undefined });
+export async function devices(): Promise<Device[]> {
+  const r = await api.get<{ rows: Device[] }>('/auth/devices', { demo: () => ({ rows: demoDevices }) });
+  return r.rows;
+}
+export const endDevice = (id: string | number) => api.del<void>(`/auth/devices/${encodeURIComponent(String(id))}`, { demo: () => undefined });
+export const signOutOthers = () => api.post<{ ended: number }>('/auth/devices/sign-out-others', undefined, { demo: () => ({ ended: 2 }) });

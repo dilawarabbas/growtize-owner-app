@@ -12,7 +12,7 @@ import { colors } from '@/ui/theme';
 const KEY = ['devices'];
 
 function meta(d: Device): string {
-  const where = d.city ? `${d.city} · ` : '';
+  const where = d.appVersion ? `Growtize Pulse ${d.appVersion} · ` : '';
   return d.current ? `${where}since ${date(d.createdAt)} · active now` : `${where}last used ${ago(d.lastUsedAt)}`;
 }
 

@@ -22,8 +22,9 @@ minutes. The client then runs the step-up and retries once (`src/auth/biometrics
 
 1. `POST /auth/device/challenge` → a one-use challenge.
 2. The fingerprint unlocks a **Keystore key that can only be used after user authentication** and signs the challenge.
-3. `POST /auth/device/confirm` with the signature; Growtize verifies it with the public key registered at set-up
-   (`POST /auth/device/key`).
+3. `POST /auth/device/confirm` with the signature (base64; ES256 over the UTF-8 challenge text, DER as Android's
+   `SHA256withECDSA` gives it; one try per challenge, a wrong one answers `403 FINGERPRINT_FAILED`); Growtize verifies it with the public key registered at set-up
+   (`POST /auth/device/key`: the X.509 SubjectPublicKeyInfo in base64, once per session).
 
 **Open item:** Expo's own modules show the fingerprint prompt (`expo-local-authentication`) but cannot sign with a
 biometric-bound Keystore key. Step 2 needs a native module in the development build (BiometricPrompt with a
