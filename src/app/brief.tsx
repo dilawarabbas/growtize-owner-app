@@ -69,6 +69,18 @@ function BriefBody({ b }: { b: Brief }) {
         ) : null}
       </Card>
 
+      {b.salesByStore?.length ? (
+        <Card>
+          <T v="eyebrow">Sales by store</T>
+          <View accessibilityRole="list" accessibilityLabel="Sales by store">
+            <TableRow head cells={['Store', 'Orders', 'Sales']} />
+            {b.salesByStore.map((r) => (
+              <TableRow key={r.storeId} cells={[r.storeName, count(r.orders), rs(r.sales)]} label={`${r.storeName}: ${plural(r.orders, 'order')}, ${rs(r.sales)}`} />
+            ))}
+          </View>
+        </Card>
+      ) : null}
+
       <Card>
         <T v="eyebrow">What happened</T>
         <Grid cols={2}>
@@ -77,7 +89,23 @@ function BriefBody({ b }: { b: Brief }) {
           <Tile label="Cancelled" value={count(b.cancelled.orders)} sub={rs(b.cancelled.amount)} />
           <Tile label="Received from couriers" value={rs(b.collected.amount)} sub={plural(b.collected.orders, 'order')} />
         </Grid>
+        {b.approvalsDecided ? (
+          <T v="sm" muted>{`You approved ${count(b.approvalsDecided.approved)} · rejected ${count(b.approvalsDecided.rejected)}`}</T>
+        ) : null}
       </Card>
+
+      {b.bestSellers?.length ? (
+        <Card>
+          <T v="eyebrow">Best sellers</T>
+          <View accessibilityRole="list" accessibilityLabel="Best sellers">
+            <TableRow head cells={['Product', 'Sold', 'Sales']} />
+            {b.bestSellers.map((r) => {
+              const name = r.size ? `${r.name} ${r.size}` : r.name;
+              return <TableRow key={r.catalogItemId} cells={[name, count(r.units), rs(r.sales)]} label={`${name}: ${count(r.units)} sold, ${rs(r.sales)}`} />;
+            })}
+          </View>
+        </Card>
+      ) : null}
 
       {cp ? (
         <Card onPress={() => router.push({ pathname: '/(tabs)/couriers', params: { tab: 'payments' } })} label={`Courier payments to confirm: ${rs(cp.amount)}`}>

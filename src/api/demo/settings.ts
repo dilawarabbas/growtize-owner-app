@@ -194,5 +194,23 @@ export function brief(day?: string): Brief {
     monthClose: ['October 2026 has 2 draft journal entries.'],
     approvals: 7,
     courierPayments: { expected: 2, amount: '618650.00', oldest: '2026-11-22', overdue: 1, disputed: 0 },
+    salesByStore: [
+      { storeId: 1, storeName: 'Pansari', orders: 171, sales: '1560000.00' },
+      { storeId: 2, storeName: 'Organic Kitchen', orders: 28, sales: '240000.00' },
+      { storeId: 3, storeName: 'Aansa', orders: 13, sales: '100000.00' },
+    ],
+    bestSellers: [
+      { catalogItemId: 101, name: 'Kalonji Oil', size: '100 ml', units: 64, sales: '44160.00' },
+      { catalogItemId: 102, name: 'Honey', size: '500 g', units: 41, sales: '55350.00' },
+      { catalogItemId: 103, name: 'Moringa Powder', size: '200 g', units: 33, sales: '17160.00' },
+    ],
+    approvalsDecided: {
+      approved: 5,
+      rejected: 1,
+      items: [
+        { id: 31, kind: 'refund', amount: '1450.00', decidedBy: 'owner', decision: 'approved' },
+        { id: 32, kind: 'points', amount: '600', decidedBy: 'owner', decision: 'rejected' },
+      ],
+    },
   };
 }

@@ -244,6 +244,11 @@ export type Brief = {
   courierPayments?: { expected: number; amount: string; oldest: string | null; overdue: number; disputed: number };
   /** Mondays: customer-data issues new this week */
   customerData?: { newIssues: number; bySection: { label: string; count: number }[] };
+  /** Being added by Growtize (after the §2–§6 release): shown only when present */
+  salesByStore?: { storeId: number; storeName: string; orders: number; sales: string }[];
+  /** the day's top 10 */
+  bestSellers?: { catalogItemId: number; name: string; size: string | null; units: number; sales: string }[];
+  approvalsDecided?: { approved: number; rejected: number; items: { id: number; kind: string; amount: string | null; decidedBy: string; decision: 'approved' | 'rejected' }[] };
 };
 
 /** GET /owner/brief?day= (yesterday when left out). */
