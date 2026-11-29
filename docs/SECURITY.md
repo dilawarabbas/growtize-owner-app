@@ -29,11 +29,16 @@ minutes. The client then runs the step-up and retries once (`src/auth/biometrics
    `SHA256withECDSA` gives it; one try per challenge, a wrong one answers `403 FINGERPRINT_FAILED`); Growtize verifies it with the public key registered at set-up
    (`POST /auth/device/key`: the X.509 SubjectPublicKeyInfo in base64, once per session).
 
-**Open item:** Expo's own modules show the fingerprint prompt (`expo-local-authentication`) but cannot sign with a
-biometric-bound Keystore key. Step 2 needs a native module in the development build (BiometricPrompt with a
-CryptoObject; for example `react-native-biometrics`'s `createKeys` / `createSignature`, or a small Expo module of our
-own). Until it is added, `src/auth/signer.ts` refuses in live builds (money actions say "Fingerprint signing is not in
-this build yet") and only demo builds go through. Choose and add it before the first live build.
+**The signing module: `react-native-biometrics` (owner's choice, 29-11-2026)**, in `src/auth/signer.ts`. It creates an
+RSA-2048 key in the Android Keystore with user authentication required, and signs only behind BiometricPrompt with a
+CryptoObject (Class 3 "strong" biometrics, no device-PIN fallback): exactly Growtize's RS256. A fresh key is made at
+each sign-in (Growtize takes one key per session). If fingerprints are added or removed on the phone, Android
+invalidates the key; the app then says to sign out and in again.
+
+**To check on the first development build:** `react-native-biometrics` 3.0.1 is an older (bridge) native module, and React
+Native 0.88 runs only on the New Architecture. It should load through React Native's interop layer for legacy modules,
+but that can only be confirmed on a device: turn on fingerprint, then approve one demo-free money action against
+Growtize. If it does not load, the fallback is a small Expo module of our own doing the same Keystore calls.
 
 ## Notifications
 
