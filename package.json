@@ -17,6 +17,7 @@
     "expo-router": "~58.0.33",
     "expo-secure-store": "~58.0.3",
     "expo-status-bar": "~58.0.5",
+    "expo-system-ui": "~58.0.7",
     "jest": "~30.5.2",
     "jest-expo": "~58.0.16",
     "react": "19.3.0",
@@ -32,6 +33,7 @@
     "@types/react": "~19.3.0",
     "eslint": "^9.0.0",
     "eslint-config-expo": "~58.0.4",
+    "patch-package": "^8.0.1",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -40,7 +42,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "test": "jest",
-    "demo": "EXPO_PUBLIC_DEMO=1 expo start"
+    "demo": "EXPO_PUBLIC_DEMO=1 expo start",
+    "postinstall": "patch-package"
   },
   "private": true,
   "jest": {
