@@ -44,6 +44,12 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "owner": "dilawar.abbas",
+    "extra": {
+      "eas": {
+        "projectId": "543a8527-e352-466f-97e2-31e6f9f45984"
+      }
     }
   }
 }
