@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "name": "Growtize Pulse",
+    "slug": "growtize-pulse",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.growtize.pulse",
+      "softwareKeyboardLayoutMode": "pan",
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": false
+        }
+      ],
+      "expo-local-authentication",
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "color": "#1D6A50"
+        }
+      ]
+    ],
+    "scheme": "growtizepulse",
+    "platforms": [
+      "android"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

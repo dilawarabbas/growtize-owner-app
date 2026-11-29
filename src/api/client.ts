@@ -1,0 +1,126 @@
+import { API_BASE, DEMO } from '@/config';
+import { session } from '@/auth/session';
+
+/** Growtize answers errors as problem+json: { type, title, status, code, detail?, fields? }. */
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public fields?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+type Query = Record<string, string | number | boolean | null | undefined>;
+
+export type RequestOptions<T> = {
+  query?: Query;
+  body?: unknown;
+  /** The design's sample answer, used only in demo mode. */
+  demo?: (ctx: { query: Query; body: unknown }) => T;
+  /** false for the calls that create a session (sign-in, refresh). */
+  auth?: boolean;
+};
+
+/**
+ * Hooks the auth layer plugs in (kept here as functions so the client does not import the auth provider):
+ * refresh the access token once, ask for the fingerprint (step-up), and say the session has ended.
+ */
+type Hooks = {
+  refresh: () => Promise<boolean>;
+  stepUp: () => Promise<void>;
+  sessionEnded: (why: 'expired' | 'revoked') => void;
+};
+let hooks: Hooks = {
+  refresh: async () => false,
+  stepUp: async () => {
+    throw new ApiError(403, 'FINGERPRINT_NEEDED', 'Confirm with your fingerprint first.');
+  },
+  sessionEnded: () => undefined,
+};
+export function setClientHooks(h: Hooks) {
+  hooks = h;
+}
+
+let refreshing: Promise<boolean> | null = null;
+/** One refresh at a time: parallel calls that all got 401 wait for the same refresh. */
+function refreshOnce(): Promise<boolean> {
+  refreshing ??= hooks.refresh().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+function qs(q?: Query): string {
+  if (!q) return '';
+  const p = Object.entries(q).filter(([, v]) => v !== undefined && v !== null && v !== '');
+  return p.length ? '?' + p.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join('&') : '';
+}
+
+async function toError(res: Response): Promise<ApiError> {
+  let body: { code?: string; title?: string; detail?: string; fields?: Record<string, unknown> } = {};
+  try {
+    body = (await res.json()) as typeof body;
+  } catch {
+    /* not JSON */
+  }
+  return new ApiError(res.status, body.code ?? `HTTP_${res.status}`, body.detail ?? body.title ?? 'Something went wrong.', body.fields);
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, opts: RequestOptions<T> = {}): Promise<T> {
+  if (DEMO) {
+    if (!opts.demo) throw new ApiError(404, 'NOT_IN_DEMO', `No sample data for ${method} ${path}.`);
+    await sleep(250);
+    return opts.demo({ query: opts.query ?? {}, body: opts.body });
+  }
+
+  const url = API_BASE + path + qs(opts.query);
+  const send = async (): Promise<Response> => {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+    const token = opts.auth === false ? null : session.access();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    try {
+      return await fetch(url, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+    } catch {
+      throw new ApiError(0, 'NETWORK', 'No connection.');
+    }
+  };
+
+  if (opts.auth !== false && !session.access()) await refreshOnce();
+  let res = await send();
+
+  if (res.status === 401 && opts.auth !== false) {
+    if (await refreshOnce()) res = await send();
+    if (res.status === 401) {
+      hooks.sessionEnded('expired');
+      throw await toError(res);
+    }
+  }
+
+  if (res.status === 403 && opts.auth !== false) {
+    const err = await toError(res.clone());
+    if (err.code === 'FINGERPRINT_NEEDED') {
+      await hooks.stepUp();
+      res = await send();
+    } else if (err.code === 'SESSION_REVOKED') {
+      hooks.sessionEnded('revoked');
+    }
+  }
+
+  if (!res.ok) throw await toError(res);
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+export const api = {
+  get: <T>(path: string, o?: RequestOptions<T>) => request<T>('GET', path, o),
+  post: <T>(path: string, body?: unknown, o?: RequestOptions<T>) => request<T>('POST', path, { ...o, body }),
+  put: <T>(path: string, body?: unknown, o?: RequestOptions<T>) => request<T>('PUT', path, { ...o, body }),
+  del: <T>(path: string, o?: RequestOptions<T>) => request<T>('DELETE', path, o),
+};
