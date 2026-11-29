@@ -8,6 +8,8 @@ import { InstrumentSans_600SemiBold } from '@expo-google-fonts/instrument-sans';
 import { AuthProvider, useAuth, type AuthStatus } from '@/auth/AuthProvider';
 import { colors } from '@/ui/theme';
 import { ApiError } from '@/api/client';
+import * as Notifications from 'expo-notifications';
+import { ensurePushRegistered, useNotificationTaps, watchPushToken } from '@/lib/push';
 
 /** Where each sign-in step lives. Anything not listed needs a ready (unlocked) session. */
 const STEP_ROUTE: Partial<Record<AuthStatus, string>> = {
@@ -20,6 +22,24 @@ const STEP_ROUTE: Partial<Record<AuthStatus, string>> = {
   sessionEnded: '/signed-out',
 };
 const AUTH_SCREENS = new Set(['index', 'sign-in', 'new-password', 'fingerprint', 'allow-notifications', 'unlock', 'signed-out']);
+
+// alerts that arrive while the app is open still show as a banner
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+});
+
+/** Once unlocked: make sure Growtize has this phone's push token, keep it current, and open tapped alerts. */
+function PushWiring() {
+  const { status } = useAuth();
+  const ready = status === 'ready';
+  useEffect(() => {
+    if (!ready) return;
+    void ensurePushRegistered();
+    return watchPushToken();
+  }, [ready]);
+  useNotificationTaps(ready);
+  return null;
+}
 
 /** Keeps the person on the screen their sign-in step allows. */
 function AuthGate() {
@@ -62,6 +82,7 @@ export default function RootLayout() {
         <AuthProvider>
           <StatusBar style="dark" />
           <AuthGate />
+          <PushWiring />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg }, animation: 'slide_from_right' }} />
         </AuthProvider>
       </QueryClientProvider>

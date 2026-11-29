@@ -23,6 +23,11 @@ export type RequestOptions<T> = {
   demo?: (ctx: { query: Query; body: unknown }) => T;
   /** false for the calls that create a session (sign-in, refresh). */
   auth?: boolean;
+  /**
+   * A 401 here is an answer about what was sent (a wrong current password), not an expired session:
+   * no refresh, and the person stays signed in.
+   */
+  unauthorizedIsAnswer?: boolean;
 };
 
 /**
@@ -95,7 +100,7 @@ export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DEL
   if (opts.auth !== false && !session.access()) await refreshOnce();
   let res = await send();
 
-  if (res.status === 401 && opts.auth !== false) {
+  if (res.status === 401 && opts.auth !== false && !opts.unauthorizedIsAnswer) {
     if (await refreshOnce()) res = await send();
     if (res.status === 401) {
       hooks.sessionEnded('expired');

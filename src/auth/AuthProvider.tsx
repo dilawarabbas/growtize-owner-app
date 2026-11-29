@@ -7,6 +7,7 @@ import { setClientHooks } from '@/api/client';
 import * as authApi from '@/api/auth';
 import { session } from './session';
 import * as bio from './biometrics';
+import { forgetPushToken } from '@/lib/push';
 
 /**
  * Where the person is in signing in. The router follows this (src/app/_layout.tsx → AuthGate):
@@ -52,7 +53,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const endSession = useCallback(
     async (why: 'expired' | 'revoked' | 'signedOut') => {
-      await session.clear();
+      // Growtize drops the push token with the session, so the next sign-in sends it again
+      await Promise.all([session.clear(), forgetPushToken().catch(() => undefined)]);
       qc.clear();
       setMe(null);
       setEndedWhy(why);

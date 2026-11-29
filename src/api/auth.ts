@@ -49,7 +49,7 @@ export async function me(): Promise<Me> {
 }
 
 export const changePassword = (currentPassword: string, newPassword: string) =>
-  api.post<void>('/auth/change-password', { currentPassword, newPassword }, { demo: () => undefined });
+  api.post<void>('/auth/change-password', { currentPassword, newPassword }, { demo: () => undefined, unauthorizedIsAnswer: true });
 
 /* step-up: a Keystore key that only works after a fingerprint signs Growtize's challenge */
 export const registerKey = (publicKey: string, algorithm: 'ES256' | 'RS256') =>
