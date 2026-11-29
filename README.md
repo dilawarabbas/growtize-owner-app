@@ -1,0 +1,75 @@
+# Growtize Pulse
+
+The owner's Android app for Growtize: approvals, sales, couriers (with courier payments), competitor prices and alerts
+for Pansari, Organic Kitchen and Aansa.
+
+- **React Native with Expo** (SDK 58, Expo Router, TypeScript). **Android only.**
+- **No backend and no database of its own.** Everything comes from Growtize's API at `https://portal.growtize.com/api/v2`,
+  and every call is authenticated (a device session with a bearer token; money actions also need a fresh fingerprint).
+- Design: the "Growtize Pulse" design canvas (claude.ai artifact). Plan: growtize-node `docs/OWNER-APP-PLAN.md`.
+  The APIs asked of Growtize: growtize-node `docs/prompts/GROWTIZE-PULSE-APIS.md`; what exists today: [docs/API.md](docs/API.md).
+
+## Run it
+
+Requirements: Node 22+, npm, an Android phone or emulator. The app uses native modules (secure storage, fingerprint,
+notifications), so it runs in a **development build**, not Expo Go.
+
+```bash
+npm install
+```
+
+**Demo mode** answers every call with the design's sample data, so every screen can be used before Growtize's new APIs
+are live (any username signs in; `new` as the username shows the choose-a-new-password step):
+
+```bash
+npm run demo
+```
+
+Against Growtize:
+
+```bash
+npm start
+```
+
+Build an Android development build in the cloud (Expo account needed), or locally with Android Studio:
+
+```bash
+npx eas-cli@latest build --profile development --platform android
+```
+
+```bash
+npx expo run:android
+```
+
+## Checks
+
+```bash
+npm run typecheck
+```
+
+```bash
+npm run lint
+```
+
+```bash
+npm test
+```
+
+## How it is laid out
+
+| Path | What |
+|---|---|
+| `src/app/` | Screens (Expo Router: every file is a route). `(tabs)/` holds the five tabs: Today, Approvals, Numbers, Couriers, Market |
+| `src/features/` | Larger screen parts (Numbers tabs, Couriers tabs) |
+| `src/api/` | One module per area, each call typed, each with its demo answer in `src/api/demo/` |
+| `src/api/client.ts` | The only place that talks to Growtize: bearer token, one refresh at a time, fingerprint step-up on `FINGERPRINT_NEEDED`, problem+json errors |
+| `src/auth/` | Sign-in state, secure storage, fingerprint unlock and step-up |
+| `src/ui/` | Theme, text, icons, components, small charts |
+| `src/lib/` | Formatting (rupees, dd-mm-yyyy, Pakistan time) and the shared store filter |
+
+## Rules kept
+
+- Dates dd-mm-yyyy, Pakistan time; money shown as rupees from Growtize's decimal text.
+- No customer names or phones in lists or notifications.
+- Nothing is approved, applied or marked received offline; the server decides, the app asks.
+- Sign-in and session tokens live only in the Android Keystore-backed secure store; the access token only in memory.
