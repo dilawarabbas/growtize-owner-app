@@ -10,6 +10,9 @@ the business (plan §7).
   (Android Keystore-encrypted SharedPreferences), rotated on every refresh; Growtize ends the device session if an old
   one is reused.
 - One refresh at a time (`src/api/client.ts`); a refresh that fails ends the session and shows "You were signed out".
+- **Session length (owner decision, 29-11-2026: "once signed in, leave it")**: a phone session has no idle or absolute
+  limit. It ends only on sign-out, a password change or reset, a role change or disable, ending it from Devices (app or
+  portal), or refresh-token reuse. The fingerprint lock on opening and on money actions is what protects a lost phone.
 - The app locks after 5 minutes in the background and opens only with the fingerprint (`src/auth/AuthProvider.tsx`).
 - Android backup of the secure store is off (`configureAndroidBackup: false`), so tokens never leave the phone in a
   backup.
