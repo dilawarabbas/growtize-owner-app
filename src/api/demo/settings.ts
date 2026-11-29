@@ -208,8 +208,8 @@ export function brief(day?: string): Brief {
       approved: 5,
       rejected: 1,
       items: [
-        { id: 31, kind: 'refund', amount: '1450.00', decidedBy: 'owner', decision: 'approved' },
-        { id: 32, kind: 'points', amount: '600', decidedBy: 'owner', decision: 'rejected' },
+        { id: 31, kind: 'refund', amount: '1450.00', unit: 'rupees', decidedBy: 'owner', decision: 'approved' },
+        { id: 32, kind: 'points', amount: '600', unit: 'points', decidedBy: 'owner', decision: 'rejected' },
       ],
     },
   };

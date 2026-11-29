@@ -72,6 +72,7 @@ function BriefBody({ b }: { b: Brief }) {
       {b.salesByStore?.length ? (
         <Card>
           <T v="eyebrow">Sales by store</T>
+          <T v="xs" muted>Sales only: cancelled orders are left out.</T>
           <View accessibilityRole="list" accessibilityLabel="Sales by store">
             <TableRow head cells={['Store', 'Orders', 'Sales']} />
             {b.salesByStore.map((r) => (
