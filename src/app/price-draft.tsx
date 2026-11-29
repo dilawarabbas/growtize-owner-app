@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { applyPriceBatch, cachedSizes, draftFromPrices, getMarket, getPriceBatch, sizeName } from '@/api/market';
+import { ApiError } from '@/api/client';
+import { applyPriceBatch, cachedSizes, draftFromPrices, getMarketSize, getPriceBatch, sizeName } from '@/api/market';
 import { storeName } from '@/lib/stores';
 import { parseAmount, rs, toNumber } from '@/lib/format';
 import { AppBar, Button, Card, Empty, ErrorState, Loading, Row, Screen, Stack } from '@/ui/components';
@@ -15,6 +16,11 @@ type Failure = { error: unknown; savedId: number | null };
 const MAX_PRICE = 1_000_000;
 const list = (s: string | undefined) => (s ? s.split(',').filter(Boolean) : []);
 const whole = (s: string) => String(Math.round(toNumber(s)));
+/** a size the report no longer has (404) is null; any other failure stays a failure */
+const gone = (e: unknown): null => {
+  if (e instanceof ApiError && e.status === 404) return null;
+  throw e;
+};
 
 export default function PriceDraftScreen() {
   const params = useLocalSearchParams<{ store?: string; ids?: string; prices?: string }>();
@@ -27,10 +33,15 @@ export default function PriceDraftScreen() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
 
-  // names, costs and 30 days' sales come from Market's cache; ask once for the store's list if a size is not there
+  // names, costs and 30 days' sales come from Market's cache; a size not there is read on its own (GET /owner/market/:id)
   const known = cachedSizes(qc);
   const missing = ids.some((id) => !known.has(id));
-  const lookup = useQuery({ queryKey: ['market', storeId, 'draft-lookup'], queryFn: () => getMarket({ store: storeId }), enabled: missing && Number.isFinite(storeId) });
+  const lookup = useQuery({
+    queryKey: ['market', 'draft-lookup', ids.join(',')],
+    // a size no longer compared (404) is left out: its line shows by id
+    queryFn: async () => (await Promise.all(ids.filter((id) => !cachedSizes(qc).has(id)).map((id) => getMarketSize(id).catch(gone)))).filter((r) => r !== null),
+    enabled: missing,
+  });
 
   const lines = ids.map((id) => {
     const r = known.get(id);

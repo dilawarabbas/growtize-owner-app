@@ -1,4 +1,5 @@
-import { flagsOf, type CompetitorFlag, type CompetitorOffer, type CompetitorReport, type CompetitorSites, type MarketRow, type OwnerMarket, type PriceBatch } from '../market';
+import { ApiError } from '../client';
+import type { CompetitorFlag, CompetitorOffer, CompetitorSites, MarketRow, OwnerMarket, PriceBatch } from '../market';
 
 /** Sample data from the design canvas (Market, MarketItem, PriceDraft, Competitors). Not real figures. */
 
@@ -99,7 +100,8 @@ function row(d: Def): MarketRow {
     .filter((o) => decided.get(o.matchId) !== 'rejected')
     .sort((a, b) => Number(a.comparable) - Number(b.comparable));
   const full = d.costs[0] + d.costs[1] + d.costs[2];
-  const flags = d.flags;
+  // the service's flags: to_review while a suggested match is left
+  const flags: CompetitorFlag[] = [...d.flags.filter((f) => f !== 'to_review'), ...(offers.some((o) => o.state === 'suggested') ? (['to_review'] as const) : [])];
   return {
     catalogItemId: d.id,
     productId: d.id - 100,
@@ -126,6 +128,7 @@ function row(d: Def): MarketRow {
       suggested: money(d.suggested),
       beatCheapest: money(d.beat),
     },
+    flags,
     sales30: { qty: d.sold, amount: money(d.stake) },
   };
 }
@@ -134,8 +137,8 @@ export function demoMarket(query: Query): OwnerMarket {
   const store = query.store ? Number(query.store) : null;
   const flag = query.flag ? (String(query.flag) as CompetitorFlag) : null;
   const all = store && store !== 1 ? [] : DEFS.map(row);
-  const rows = all.filter((r) => !flag || flagsOf(r).includes(flag));
-  const reviewLeft = all.filter((r) => flagsOf(r).includes('to_review')).length;
+  const rows = all.filter((r) => !flag || r.flags.includes(flag));
+  const reviewLeft = all.filter((r) => r.flags.includes('to_review')).length;
   return {
     counts: { below_cost: 6, below_floor: 11, above_market: 23, below_market: 14, to_review: 7 + reviewLeft, no_comparable: 12 },
     rows,
@@ -144,12 +147,10 @@ export function demoMarket(query: Query): OwnerMarket {
   };
 }
 
-export function demoCompetitorPricing(query: Query): CompetitorReport {
-  const q = String(query.q ?? '').toLowerCase();
-  const rows = DEFS.map(row)
-    .filter((r) => !q || `${r.product} ${r.size}`.toLowerCase().includes(q))
-    .map(({ sales30: _s, ...r }) => r);
-  return { rows, total: rows.length, counts: demoMarket({}).counts };
+export function demoMarketSize(catalogItemId: number): MarketRow {
+  const d = DEFS.find((x) => x.id === catalogItemId);
+  if (!d) throw new ApiError(404, 'LINE_NOT_FOUND', 'That size has no competitor comparison.');
+  return row(d);
 }
 
 export function demoSites(): CompetitorSites {

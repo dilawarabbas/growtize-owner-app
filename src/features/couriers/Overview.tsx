@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { getAnalytics, getCourierLearning, getOwnerCouriers, getParcels, type LearningCity, type OwnerCouriers, type ParcelBucket, type ParcelStatus } from '@/api/couriers';
+import { getAnalytics, getCourierLearning, getOwnerCouriers, type LearningCity, type OwnerCouriers, type ParcelBucket, type ParcelStatus } from '@/api/couriers';
 import { count, toNumber } from '@/lib/format';
 import { storeName, useStore } from '@/lib/stores';
 import { Legend, StackedBar } from '@/ui/charts';
@@ -29,6 +29,8 @@ export function periodRange(p: Period): { from: string; to: string } {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthName = (key: string) => MONTHS[Number(key.slice(5, 7)) - 1] ?? key;
+/** the month-by-month series colours, in order (Sonic, Leopards in the design) */
+const SERIES = [colors.accent, colors.viz.phone, colors.turmeric, colors.viz.agent];
 /** Rs 0.94 m, as the design's table shows owed COD */
 const rsM = (v: number) => `Rs ${(v / 1_000_000).toFixed(2)} m`;
 
@@ -43,12 +45,6 @@ export function Overview({ header, openParcels }: { header: (sub: string) => Rea
   const len = daysBetween(range.from, range.to) + 1;
   const before = { from: addDays(range.from, -len), to: addDays(range.from, -1) };
   const prev = useQuery({ queryKey: ['courier-analytics', before.from, before.to], queryFn: () => getAnalytics(before), enabled: store === null, staleTime: 3600_000 });
-  // "with the courier now": the Parcels counts (last 30 days' parcels by latest courier status)
-  const now = useQuery({
-    queryKey: ['parcels', 'counts', store],
-    queryFn: () => getParcels({ days: 30, status: null, courier: null, city: null, store, codUnpaid: false, q: '' }, 0),
-    select: (p) => p.counts,
-  });
   const sub = `${storeName(store)} · ${PERIODS.find((p) => p.key === period)!.sub}`;
 
   return (
@@ -61,13 +57,13 @@ export function Overview({ header, openParcels }: { header: (sub: string) => Rea
       <Stack style={{ paddingHorizontal: 16 }}>
         {q.isPending ? <Loading /> : null}
         {q.isError && !q.data ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : null}
-        {q.data ? <Body d={q.data} prev={store === null ? (prev.data?.totals ?? null) : null} counts={now.data ?? null} cities={learning.data?.cities ?? []} openParcels={openParcels} /> : null}
+        {q.data ? <Body d={q.data} prev={store === null ? (prev.data?.totals ?? null) : null} cities={learning.data?.cities ?? []} openParcels={openParcels} /> : null}
       </Stack>
     </Screen>
   );
 }
 
-function Body({ d, prev, counts, cities, openParcels }: { d: OwnerCouriers; prev: ParcelBucket | null; counts: Record<ParcelStatus, number> | null; cities: LearningCity[]; openParcels: (s: ParcelStatus | null) => void }) {
+function Body({ d, prev, cities, openParcels }: { d: OwnerCouriers; prev: ParcelBucket | null; cities: LearningCity[]; openParcels: (s: ParcelStatus | null) => void }) {
   const t = d.analytics.totals;
   const dChange = pts(t.deliveredPct, prev?.deliveredPct);
   const rChange = pts(t.returnedPct, prev?.returnedPct);
@@ -75,17 +71,27 @@ function Body({ d, prev, counts, cities, openParcels }: { d: OwnerCouriers; prev
   const rDown = (t.returnedPct ?? 0) <= (prev?.returnedPct ?? 0);
   const pctOf = (n: number) => (t.booked ? `${((n / t.booked) * 100).toFixed(1)}%` : '0%');
 
-  // By courier: COD owed comes from COD ageing (per courier account name), added up per company
+  // By courier: COD owed comes from COD ageing per courier account, added up per company (an account the company's
+  // analytics lists, or a row of that company: an account with COD owed but no parcel in the period)
   const owedBy = (c: OwnerCouriers['analytics']['companies'][number]) => {
-    const names = new Set([c.name, ...c.accounts.map((a) => a.name)]);
-    return d.codAgeing.rows.filter((r) => names.has(r.courier)).reduce((a, r) => a + toNumber(r.total.amount), 0);
+    const ids = new Set(c.accounts.map((a) => a.id).filter((id): id is number => id !== null));
+    return d.codAgeing.rows
+      .filter((r) => (r.courierAccountId !== null && ids.has(r.courierAccountId)) || (r.company !== null && r.company === c.name))
+      .reduce((a, r) => a + toNumber(r.total.amount), 0);
   };
   const bestDelivered = Math.max(...d.analytics.companies.map((c) => c.deliveredPct ?? 0));
 
-  // month by month: analytics has months for all couriers together (not per courier), the last six
-  const series = d.analytics.months.length ? [{ name: 'All couriers', color: colors.accent, months: d.analytics.months.slice(-6) }] : [];
-  const monthKeys = series[0]?.months.map((m) => m.month) ?? [];
-  const allVals = series.flatMap((x) => x.months.map((m) => m.deliveredPct).filter((v): v is number => v !== null));
+  // month by month, per courier company: the last six of the twelve months, one series per company that booked in
+  // them (Sonic and Leopards in the design), the busiest first
+  const shown = d.months.slice(-6);
+  const monthKeys = shown.map((m) => m.month);
+  const booked = new Map<string, number>();
+  for (const m of shown) for (const c of m.companies) booked.set(c.name, (booked.get(c.name) ?? 0) + c.booked);
+  const series = [...booked.entries()]
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([name], i) => ({ name, color: SERIES[i % SERIES.length]!, values: shown.map((m) => m.companies.find((c) => c.name === name)?.deliveredPct ?? null) }));
+  const allVals = series.flatMap((x) => x.values.filter((v): v is number => v !== null));
   const floor = allVals.length ? Math.max(0, Math.floor((Math.min(...allVals) - 10) / 10) * 10) : 0;
 
   // worst cities for returns, with the courier that did best there (courier choice learning)
@@ -101,8 +107,8 @@ function Body({ d, prev, counts, cities, openParcels }: { d: OwnerCouriers; prev
     return best ? `${best.name} ${pctText(best.returnPct)}` : '–';
   };
 
-  const c = counts;
-  const waiting = d.groups.filter((g) => g.outcome === 'delivered' || g.outcome === 'returned' || g.outcome === 'lost').reduce((a, g) => a + g.parcels, 0);
+  const now = d.now;
+  const waiting = d.groups.reduce((a, g) => a + g.parcels, 0);
   const last = d.lastCheck;
 
   return (
@@ -179,8 +185,8 @@ function Body({ d, prev, counts, cities, openParcels }: { d: OwnerCouriers; prev
             height={90}
             floor={floor}
             labels={monthKeys.map(monthName)}
-            series={series.map((x) => ({ name: x.name, color: x.color, values: x.months.map((m) => m.deliveredPct) }))}
-            label={`Delivered percentage by month, ${monthKeys.map(monthName).join(' to ')}: ${series.map((x) => `${x.name} ${x.months.map((m) => pctText(m.deliveredPct)).join(', ')}`).join('; ')}`}
+            series={series}
+            label={`Delivered percentage by month, ${monthKeys.map(monthName).join(' to ')}: ${series.map((x) => `${x.name} ${x.values.map((v) => pctText(v)).join(', ')}`).join('; ')}`}
           />
         </Card>
       ) : null}
@@ -201,10 +207,10 @@ function Body({ d, prev, counts, cities, openParcels }: { d: OwnerCouriers; prev
           <CardHead title="With the courier now" link="All parcels" />
         </Pressable>
         <Grid cols={2}>
-          <TileLink label="In transit" n={c?.in_transit} onPress={() => openParcels('in_transit')} />
-          <TileLink label="Out for delivery" n={c?.out_for_delivery} onPress={() => openParcels('out_for_delivery')} />
-          <TileLink label="Coming back" n={c?.coming_back} onPress={() => openParcels('coming_back')} />
-          <TileLink label="No news" n={c?.no_news} warn={(c?.no_news ?? 0) > 0} onPress={() => openParcels('no_news')} />
+          <TileLink label="In transit" n={now.inTransit} onPress={() => openParcels('in_transit')} />
+          <TileLink label="Out for delivery" n={now.outForDelivery} onPress={() => openParcels('out_for_delivery')} />
+          <TileLink label="Coming back" n={now.comingBack} onPress={() => openParcels('coming_back')} />
+          <TileLink label={`No news ${now.noNewsDays}+ days`} n={now.noNews} warn={now.noNews > 0} onPress={() => openParcels('no_news')} />
         </Grid>
         {waiting ? (
           <Card kind="mint" tight onPress={() => router.push('/apply-outcomes')} label={`${plural(waiting, 'parcel')} have an outcome from the courier. Review`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 }}>
@@ -226,8 +232,8 @@ function Body({ d, prev, counts, cities, openParcels }: { d: OwnerCouriers; prev
   );
 }
 
-function TileLink({ label, n, warn, onPress }: { label: string; n: number | undefined; warn?: boolean; onPress: () => void }) {
-  const v = n === undefined ? '–' : count(n);
+function TileLink({ label, n, warn, onPress }: { label: string; n: number; warn?: boolean; onPress: () => void }) {
+  const v = count(n);
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${v}. Show them`} onPress={onPress} style={({ pressed }) => [{ minHeight: 48 }, pressed && { opacity: 0.8 }]}>
       <View pointerEvents="none">

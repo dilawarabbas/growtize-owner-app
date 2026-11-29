@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { cachedSizes, decideMatch, getCompetitorRow, packText, POSITION_LABEL, sizeName, type CompetitorOffer, type CompetitorRow } from '@/api/market';
+import { ApiError } from '@/api/client';
+import { cachedSizes, decideMatch, getMarketSize, packText, POSITION_LABEL, sizeName, type CompetitorOffer, type CompetitorRow } from '@/api/market';
 import { count, date, rs, rsShort, time, toNumber } from '@/lib/format';
 import { AppBar, Button, Card, Empty, ErrorState, Loading, Pill, Row, Screen, Stack } from '@/ui/components';
 import { Legend } from '@/ui/charts';
@@ -12,24 +13,31 @@ import { Table, type Cell } from '@/features/numbers/parts';
 
 const POSITION_TONE: Record<CompetitorRow['advice']['position'], Tone> = { cheapest: 'ok', below_market: 'ok', at_market: 'muted', above_market: 'muted', dearest: 'warn', alone: 'muted' };
 
+/** One size against the competitors (contract §2: GET /owner/market/:catalogItemId; a push link opens it by id alone). */
 export default function MarketItemScreen() {
-  const params = useLocalSearchParams<{ id: string; q?: string }>();
+  const params = useLocalSearchParams<{ id: string }>();
   const id = Number(params.id);
-  const q = params.q ?? '';
   const qc = useQueryClient();
-  const item = useQuery({ queryKey: ['market', 'item', id, q], queryFn: () => getCompetitorRow(id, q), enabled: Number.isFinite(id) });
-  const cached = cachedSizes(qc).get(id);
-  const r = item.data ?? (item.isPending ? cached : undefined) ?? null;
-  const sales30 = cached?.sales30;
+  const valid = Number.isInteger(id) && id > 0;
+  const item = useQuery({
+    queryKey: ['market', 'item', id],
+    queryFn: () => getMarketSize(id),
+    enabled: valid,
+  });
+  // 404: the Owner's report has no such size (no longer matched)
+  const gone = !valid || (item.error instanceof ApiError && item.error.status === 404);
+  // while it loads, the row Market already has
+  const r = item.data ?? (item.isPending && valid ? cachedSizes(qc).get(id) : undefined) ?? null;
+  const sales30 = r?.sales30;
 
   const title = r ? sizeName(r) : 'Product';
   const sub = r ? [r.store, sales30 ? `${count(sales30.qty)} sold in 30 days` : null, sales30 ? rsShort(sales30.amount) : null].filter(Boolean).join(' · ') : undefined;
 
   return (
     <Screen header={<AppBar title={title} sub={sub} />} refreshing={item.isRefetching} onRefresh={() => item.refetch()}>
-      {item.isPending && !r ? <Loading /> : null}
-      {item.isError && !r ? <ErrorState error={item.error} onRetry={() => item.refetch()} /> : null}
-      {!item.isPending && !item.isError && !r ? <Empty title="No offers for this size" detail="Its competitor matches were rejected or have not been seen for days." icon="tag" /> : null}
+      {item.isPending && valid && !r ? <Loading /> : null}
+      {item.isError && !gone && !r ? <ErrorState error={item.error} onRetry={() => item.refetch()} /> : null}
+      {gone ? <Empty title="No offers for this size" detail="Its competitor matches were rejected or have not been seen for days." icon="tag" /> : null}
       {r ? <Body r={r} /> : null}
     </Screen>
   );

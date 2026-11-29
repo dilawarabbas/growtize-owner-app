@@ -1,14 +1,14 @@
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import { api } from './client';
-import { demoApply, demoBatch, demoCheck, demoCompetitorPricing, demoDecide, demoFromPrices, demoMarket, demoSites } from './demo/market';
+import { demoApply, demoBatch, demoCheck, demoDecide, demoFromPrices, demoMarket, demoMarketSize, demoSites } from './demo/market';
 
 /**
  * Market: competitor prices and price drafts.
- * - NEW: GET /owner/market?store=&flag=&offset= (PULSE-CONTRACT.md §2): the competitor pricing counts and each size
- *   (the competitor-pricing row) with its last 30 days' sales, ranked by them (sales at stake). 100 a page (as the report).
- * - EXISTING: /reports/competitor-pricing (the report, filtered by q for one size's detail), /sites, /matches/:id,
- *   /check (packages/db/src/catalog/competitors.ts) and /catalog/pricing/from-prices then /:id/apply
- *   (packages/db/src/catalog/pricing.ts).
+ * - OWNER (contract §2, row 21): GET /owner/market?store=&flag=&offset=: the competitor pricing counts and each size
+ *   (the competitor-pricing row) with its flags and last 30 days' sales, ranked by them (sales at stake), 50 a page;
+ *   GET /owner/market/:catalogItemId: one such row (the size detail), 404 when the report has no such size.
+ * - EXISTING (§7): /reports/competitor-pricing/sites, /matches/:id, /check (packages/db/src/catalog/competitors.ts) and
+ *   /catalog/pricing/from-prices then /:id/apply (packages/db/src/catalog/pricing.ts).
  */
 
 export type CompetitorFlag = 'below_cost' | 'above_market' | 'below_market' | 'below_floor' | 'to_review';
@@ -65,19 +65,18 @@ export type CompetitorRow = {
 
 export type FlagCounts = Record<CompetitorFlag | 'no_comparable', number>;
 
-/** GET /reports/competitor-pricing (existing) */
-export type CompetitorReport = { rows: CompetitorRow[]; total: number; counts: FlagCounts };
-
-/** A size on the Market list: the report's row with its last 30 days' sales (new). */
+/** A size on the Market list: the report's row with the service's flags and its last 30 days' sales. */
 export type MarketRow = CompetitorRow & {
+  /** the competitor pricing service's own rules (the same that make `counts` and `flag=`) */
+  flags: CompetitorFlag[];
   /** the last 30 Pakistan days' sales of this size: what is at stake */
   sales30: { qty: number; amount: string };
 };
 
-/** GET /owner/market (new): counts as the report's, the rows asked for (flag, store), most sales at stake first. */
+/** GET /owner/market: counts as the report's, the rows asked for (flag, store), most sales at stake first. */
 export type OwnerMarket = { counts: FlagCounts; rows: MarketRow[]; total: number };
 
-export const MARKET_PAGE = 100;
+export const MARKET_PAGE = 50;
 
 export const getMarket = (f: { store?: number | null; flag?: CompetitorFlag | null; offset?: number }) =>
   api.get<OwnerMarket>('/owner/market', {
@@ -85,26 +84,8 @@ export const getMarket = (f: { store?: number | null; flag?: CompetitorFlag | nu
     demo: ({ query }) => demoMarket(query),
   });
 
-/** The existing report, narrowed by a product name (it has no id filter): used to read one size's detail. */
-export const getCompetitorPricing = (q: string) =>
-  api.get<CompetitorReport>('/reports/competitor-pricing', { query: { q: q.slice(0, 100) }, demo: ({ query }) => demoCompetitorPricing(query) });
-
-/** The flags a size carries, worked out as the report's service does (CompetitorPricing.report → flagged). */
-export function flagsOf(r: CompetitorRow): CompetitorFlag[] {
-  const out: CompetitorFlag[] = [];
-  if (r.advice.belowOurCost) out.push('below_cost');
-  if (r.advice.floor !== null && Number(r.price) < Number(r.advice.floor)) out.push('below_floor');
-  if (r.advice.position === 'above_market' || r.advice.position === 'dearest') out.push('above_market');
-  if (r.advice.position === 'below_market' || r.advice.position === 'cheapest') out.push('below_market');
-  if (r.offers.some((o) => o.state === 'suggested')) out.push('to_review');
-  return out;
-}
-
-/** One size, found in the report by its id. null: no longer matched (or the name changed). */
-export async function getCompetitorRow(catalogItemId: number, q: string): Promise<CompetitorRow | null> {
-  const r = await getCompetitorPricing(q);
-  return r.rows.find((x) => x.catalogItemId === catalogItemId) ?? null;
-}
+/** GET /owner/market/:catalogItemId: one size (every matched offer, costs, floor, suggested price, price to beat the cheapest). 404: no such size. */
+export const getMarketSize = (catalogItemId: number) => api.get<MarketRow>(`/owner/market/${catalogItemId}`, { demo: () => demoMarketSize(catalogItemId) });
 
 export type CompetitorSite = { id: number; name: string; url: string; active: boolean; lastRunAt: string | null; lastOkAt: string | null; lastError: string | null; products: number; matched: number };
 export type CompetitorSites = { readsOn: boolean; sites: CompetitorSite[] };
@@ -173,21 +154,22 @@ export const POSITION_LABEL: Record<PricePosition, string> = {
 export const sizeName = (r: Pick<CompetitorRow, 'product' | 'size'>) => (r.size && !r.product.includes(r.size) ? `${r.product} ${r.size}` : r.product);
 
 /**
- * Sizes already loaded under ['market', …] (the Market list's pages, its summary, a size's detail), by id: the detail and
- * the price draft read names, costs and 30 days' sales from here instead of asking again.
+ * Sizes already loaded under ['market', …] (the Market list's pages, its summary, a size's detail, the price draft's
+ * lookups), by id: the detail and the price draft read names, costs and 30 days' sales from here instead of asking again.
  */
-export function cachedSizes(qc: QueryClient): Map<number, CompetitorRow & { sales30?: MarketRow['sales30'] }> {
-  const out = new Map<number, CompetitorRow & { sales30?: MarketRow['sales30'] }>();
-  const add = (r: CompetitorRow & { sales30?: MarketRow['sales30'] }) => {
-    const had = out.get(r.catalogItemId);
-    out.set(r.catalogItemId, had?.sales30 && !r.sales30 ? { ...r, sales30: had.sales30 } : r);
-  };
+export function cachedSizes(qc: QueryClient): Map<number, MarketRow> {
+  const out = new Map<number, MarketRow>();
+  const add = (r: MarketRow) => out.set(r.catalogItemId, r);
   for (const [, data] of qc.getQueriesData<unknown>({ queryKey: ['market'] })) {
     if (!data || typeof data !== 'object') continue;
-    const d = data as Partial<InfiniteData<OwnerMarket>> & Partial<OwnerMarket> & Partial<CompetitorRow>;
+    if (Array.isArray(data)) {
+      (data as unknown[]).forEach((r) => r && typeof (r as MarketRow).catalogItemId === 'number' && add(r as MarketRow));
+      continue;
+    }
+    const d = data as Partial<InfiniteData<OwnerMarket>> & Partial<OwnerMarket> & Partial<MarketRow>;
     if (Array.isArray(d.pages)) d.pages.forEach((pg) => pg.rows.forEach(add));
     else if (Array.isArray(d.rows)) d.rows.forEach(add);
-    else if (typeof d.catalogItemId === 'number') add(d as CompetitorRow);
+    else if (typeof d.catalogItemId === 'number') add(d as MarketRow);
   }
   return out;
 }

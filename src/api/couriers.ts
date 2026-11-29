@@ -2,12 +2,12 @@ import { api } from './client';
 import * as demo from './demo/couriers';
 
 /**
- * Couriers: the Overview / Parcels / Payments tabs, a parcel, applying the couriers' outcomes and the courier payments
- * (cheques). Money is decimal text ("486200.00"), as everywhere in Growtize. Every call is authenticated.
+ * Couriers: the Overview / Parcels / Payments tabs, a parcel, applying the couriers' outcomes and the courier payments.
+ * Money is decimal text ("486200.00"), as everywhere in Growtize. Every call is authenticated.
  *
- * NEW routes (docs/prompts/GROWTIZE-PULSE-APIS.md): §2 GET /owner/couriers, §3 GET /owner/couriers/parcels and the
- * grouped POST /courier-tracking/apply, §4 /owner/courier-payments. The rest are routes Growtize already has; their
- * types copy the service's return type (named beside each one).
+ * Owner routes (Growtize's final contract, growtize-node docs/contracts/GROWTIZE-PULSE-API.md): §2 GET /owner/couriers,
+ * §3 GET /owner/couriers/parcels and the grouped POST /courier-tracking/apply, §4 /owner/courier-payments. The rest are
+ * routes Growtize already has (§7); their types copy the service's return type (named beside each one).
  */
 
 /* ------------------------------------------------------------------ existing: courier analytics */
@@ -125,30 +125,58 @@ export type TrackingSummary = { delivered: number; returned: number; lost: numbe
 export const getAnalytics = (q: { from: string; to: string }) =>
   api.get<CourierAnalytics>('/courier-tracking/analytics', { query: q, demo: () => demo.previousAnalytics(q) });
 
-/* ------------------------------------------------------------------ NEW §2: GET /owner/couriers (contract) */
+/* ------------------------------------------------------------------ §2: GET /owner/couriers (contract) */
 
 /** The outcomes POST /courier-tracking/apply takes. */
 export type Outcome = 'delivered' | 'returned' | 'lost';
 
 /** One group of parcels the tracker proposes the same outcome for, per courier account (`parcels`: how many). */
-export type ProposedGroup = { courierAccountId: number; courier: string; outcome: Outcome | 'cancelled' | 'moving' | 'unclear'; parcels: number };
+export type ProposedGroup = { courierAccountId: number; courier: string; outcome: Outcome; parcels: number };
 
-/** COD ageing per courier, as the contract trims it (the full rows are in GET /finance-reports/cod-ageing). */
-export type OwnerCodAgeingRow = { courier: string; total: Owed; oldestDays: number; byBucket: Record<CodAgeBucket, Owed> };
+/** COD ageing per courier account, as the contract trims it (the full rows are in GET /finance-reports/cod-ageing). */
+export type OwnerCodAgeingRow = {
+  /** null for COD that is on no courier account (the old system's) */
+  courierAccountId: number | null;
+  courier: string;
+  /** the courier company, as analytics.companies[].name names it */
+  company: string | null;
+  total: Owed;
+  oldestDays: number;
+  byBucket: Record<CodAgeBucket, Owed>;
+};
+
+/** One dispatch month, all couriers and split by courier company (only companies that booked that month). */
+export type CourierMonth = {
+  /** YYYY-MM */
+  month: string;
+  deliveredPct: number | null;
+  returnedPct: number | null;
+  companies: { name: string; booked: number; delivered: number; returned: number; deliveredPct: number | null; returnedPct: number | null }[];
+};
+
+/** Parcels with the courier now, by §3's statuses; `noNewsDays` is the tracking setting's silent days. */
+export type WithCourierNow = { inTransit: number; outForDelivery: number; comingBack: number; noNews: number; noNewsDays: number };
+
+/** A courier account (the Parcels courier filter: `courier=` takes its id). */
+export type CourierAccountRef = { id: number; name: string; company: string | null };
 
 /**
- * GET /owner/couriers?from=&to=&store= (contract §2): analytics as GET /courier-tracking/analytics, COD ageing by
- * courier, the tracking summary as GET /courier-tracking/summary, the proposed groups, the last check as
- * /courier-tracking/status .last, and the accounts that refuse.
+ * GET /owner/couriers?from=&to=&store= (contract §2, row 19): analytics as GET /courier-tracking/analytics, the last
+ * twelve months by company, COD ageing by courier account, the tracking summary as GET /courier-tracking/summary,
+ * the parcels with the courier now, the proposed groups, the last check as /courier-tracking/status .last, the
+ * accounts that refuse, and every courier account.
  */
 export type OwnerCouriers = {
   analytics: CourierAnalytics;
+  months: CourierMonth[];
   /** `total` is read as CodAgeing's total line (total and byBucket); this screen does not use it */
   codAgeing: { rows: OwnerCodAgeingRow[]; total: Pick<CodAgeingLine, 'total' | 'byBucket'> };
   withCourier: TrackingSummary;
+  now: WithCourierNow;
   groups: ProposedGroup[];
   lastCheck: TrackingLastRun | null;
   refusing: { courierAccountId: number; courier: string }[];
+  courierAccounts: CourierAccountRef[];
 };
 
 export const getOwnerCouriers = (q: { from: string; to: string; store: number | null }) =>
@@ -157,7 +185,7 @@ export const getOwnerCouriers = (q: { from: string; to: string; store: number | 
 /** POST /courier-tracking/apply → { applied, skipped } (CourierService.apply). */
 export type ApplyResult = { applied: number[]; skipped: { orderId: number; reason: string }[] };
 
-/** Existing { orderIds (≤ 200), outcome }, or NEW §3 { group: { courierAccountId, outcome } }. Needs the fingerprint (the client asks). */
+/** Existing { orderIds (≤ 200), outcome }, or §3 { group: { courierAccountId, outcome } }. Needs the fingerprint (the client asks). */
 export type ApplyBody = { orderIds: number[]; outcome: Outcome } | { group: { courierAccountId: number; outcome: Outcome } };
 
 export const applyOutcomes = (body: ApplyBody) => api.post<ApplyResult>('/courier-tracking/apply', body, { demo: () => demo.apply(body) });
@@ -168,29 +196,16 @@ export const getCourierLearning = () => api.get<CourierLearning>('/settings/cour
 
 export const getCodAgeing = (store: number | null) => api.get<CodAgeing>('/finance-reports/cod-ageing', { query: { store }, demo: () => demo.codAgeing() });
 
-/** GET /courier-accounts → CourierAccountView[] (the accounts that can be booked; the Parcels courier filter). */
-export type CourierAccount = {
-  id: number;
-  name: string;
-  company: string;
-  codAllowed: boolean;
-  legacyAutoBooking: boolean;
-  apiBooking: boolean;
-  booksByApi: boolean;
-  active: boolean;
-  withCourier: number;
-};
-export const getCourierAccounts = () => api.get<CourierAccount[]>('/courier-accounts', { demo: () => demo.accounts() });
-
-/* ------------------------------------------------------------------ NEW §3: last 30 days' parcels */
+/* ------------------------------------------------------------------ §3: last 30 days' parcels */
 
 export type ParcelStatus = 'in_transit' | 'out_for_delivery' | 'coming_back' | 'no_news' | 'delivered' | 'returned' | 'lost' | 'unknown';
 
 export type Parcel = {
   orderId: number;
   orderNo: string | null;
-  /** the store: the contract does not say whether this is the id or the name, so both are read */
-  store: number | string;
+  storeId: number;
+  storeName: string;
+  courierAccountId: number | null;
   courier: string | null;
   trackingNo: string;
   city: string | null;
@@ -203,12 +218,16 @@ export type Parcel = {
   cod: { amount: string; paid: boolean; paidAt: string | null } | null;
 };
 
-/** GET /owner/couriers/parcels → one page of 100, newest dispatch first, with the counts per status and the total. */
+/**
+ * GET /owner/couriers/parcels → one page of 100, newest dispatch first. `counts` follow every filter except `status`
+ * (so the chips keep their numbers when one is picked); `total` follows them all.
+ */
 export type ParcelPage = { rows: Parcel[]; counts: Record<ParcelStatus, number>; total: number };
 
 export type ParcelFilters = {
   days: number;
   status: ParcelStatus | null;
+  /** a courier account id (courierAccounts[].id from /owner/couriers) */
   courier: number | null;
   city: string | null;
   store: number | null;
@@ -264,59 +283,91 @@ export type CourierPaymentView = {
 export type OrderCourierPayment = { askable: boolean; payment: CourierPaymentView | null };
 export const getOrderCourierPayment = (id: number) => api.get<OrderCourierPayment>(`/orders/${id}/courier-payment`, { demo: () => demo.orderPayment(id) });
 
-/* ------------------------------------------------------------------ NEW §4: courier payments (cheques) */
+/* ------------------------------------------------------------------ §4: courier payments */
 /*
- * Contract §4 wraps a service still being built (Growtize branch feat/da-expected-courier-payments) and keeps the
- * request's shapes until it is merged. Everything §4 is in this block, so it can change in one place.
+ * Contract §4 (row 15): a thin owner view over Growtize's ExpectedCourierPayments (Money › Courier remittances ›
+ * Expected payments), with that service's field names. The portal's /money/courier-payments* and every remittance
+ * route are not open to the phone; these owner routes are.
  */
 
-export type CourierPaymentStatus = 'expected' | 'late' | 'received';
+/** expected: the courier says it paid, not confirmed in our bank · received · disputed: another amount came in (nothing posted). */
+export type CourierPaymentStatus = 'expected' | 'received' | 'disputed';
 
 export type CourierPayment = {
   id: number;
   version: number;
-  courier: string;
   courierAccountId: number;
-  chequeNo: string;
-  createdAt: string;
-  amount: string;
+  courier: string;
+  /** the courier's own reference (Sonic a payment id, Leopards an invoice number); null when it gives none */
+  ref: string | null;
+  /** what to show: the reference, or "paid dd-mm-yyyy" */
+  label: string;
+  /** the courier's day (YYYY-MM-DD); the couriers give no due date */
+  issuedOn: string | null;
+  parcels: number;
   /** how many orders the payment covers */
   orders: number;
-  /** YYYY-MM-DD */
-  dueOn: string;
+  /** of them, already received in the books */
+  inBooks: number;
+  /** what the courier says it paid us; null when it does not say */
+  amount: string | null;
+  collected: string | null;
+  charges: string | null;
+  gst: string | null;
   status: CourierPaymentStatus;
-  /** `account` is the bank account's name, `on` YYYY-MM-DD, `by` the person who marked it */
-  received: { amount: string; account: string; on: string; smsRef: string | null; by: string } | null;
+  /** still expected `overdueDays` (5) days after the courier's day: shown as Late */
+  overdue: boolean;
+  /** what came in: `bank` the account's name, `on` YYYY-MM-DD, `bankRef` the SMS reference */
+  received: { on: string | null; amount: string | null; bank: string | null; bankRef: string | null; note: string | null } | null;
 };
 
-export type CourierPaymentList = {
-  items: CourierPayment[];
-  totals: { expected: string; expectedCount: number; receivedThisMonth: string; receivedCount: number };
-};
+export type BankAccount = { id: number; name: string };
 
-export type PaymentFilter = 'expected' | 'received' | 'all';
+/** `expected` is a count of expected payments, `amount` what they come to, `oldest` the oldest courier day of them. */
+export type CourierPaymentSummary = { expected: number; amount: string; oldest: string | null; overdue: number; disputed: number };
+
+/** GET /owner/courier-payments: the newest 200 by the courier's day (no paging), the summary, the banks. */
+export type CourierPaymentList = { rows: CourierPayment[]; summary: CourierPaymentSummary; banks: BankAccount[]; overdueDays: number };
+
+/** open = expected and disputed (the default). */
+export type PaymentFilter = 'open' | 'expected' | 'received' | 'disputed' | 'all';
+
+/** The list has no paging: the newest this many rows of a status. */
+export const PAYMENT_LIST_MAX = 200;
+/** An expected payment is overdue this many days after the courier's day (the list answers it as overdueDays). */
+export const OVERDUE_DAYS = 5;
 
 export const getCourierPayments = (status: PaymentFilter) =>
   api.get<CourierPaymentList>('/owner/courier-payments', { query: { status }, demo: () => demo.payments(status) });
 
-export type CourierPaymentDetail = CourierPayment & {
-  /** how the courier worked it out: COD collected, its charges, tax deducted, paid to us */
-  workedOut: { collected: string; charges: string; tax: string; paid: string };
-  /** against Growtize: orders whose amounts match, paid more than the order, deducted more than usual */
-  comparison: { matching: number; paidMore: { count: number; amount: string }; deductedMore: { count: number; amount: string } };
-  /** `difference`: what the courier paid minus the order's amount (decimal text, signed); null when it matches */
-  orderLines: { orderId: number; orderNo: string; deliveredAt: string | null; amount: string; difference: string | null }[];
+/** One order of a payment. `courierPaid − total` is the difference; `blocked` says why it cannot be posted. */
+export type CourierPaymentOrder = { orderId: number; orderNo: string | null; tracking: string | null; total: string; courierPaid: string | null; inBooks: boolean; blocked: string | null };
+
+/** A waiting bank statement line of the expected amount, near the courier's day. */
+export type BankLine = { id: number; account: string; accountId: number; date: string; amount: string; reference: string | null };
+
+export type CourierPaymentDetail = Omit<CourierPayment, 'orders'> & {
+  /** what the books expect to come in (already received for its orders plus what the courier says for the rest) */
+  expected: string | null;
+  /** the account the orders already in the books went into: Mark received must use it */
+  postedInto: BankAccount | null;
+  orders: CourierPaymentOrder[];
+  bankLines: BankLine[];
+  /** the accounts courier money may come into (Settings › Accounting set-up) */
+  banks: BankAccount[];
 };
 
 export const getCourierPayment = (id: number) => api.get<CourierPaymentDetail>(`/owner/courier-payments/${id}`, { demo: () => demo.payment(id) });
 
-export type MarkReceivedBody = { amount: string; bankAccountId: number; receivedOn: string; smsRef?: string; version: number };
+/**
+ * `amount` differing from `expected` needs a `note` (3+ characters): nothing is posted and the payment becomes
+ * disputed. `key`: 8–64 characters, one per tap (a retry with the same key gets the first answer).
+ */
+export type MarkReceivedBody = { amount: string; bankAccountId: number; receivedOn: string; bankRef?: string; note?: string; version: number; key: string };
 
-/** Answers the payment as it now stands. The client asks for the fingerprint and retries on FINGERPRINT_NEEDED. */
+/** The updated payment (GET /owner/courier-payments/:id's answer) plus what happened. */
+export type MarkReceivedResult = CourierPaymentDetail & { result: { status: CourierPaymentStatus; posted: number; confirmed: number } };
+
+/** Needs the fingerprint: the client asks and retries on FINGERPRINT_NEEDED. */
 export const markPaymentReceived = (id: number, body: MarkReceivedBody) =>
-  api.post<CourierPayment>(`/owner/courier-payments/${id}/received`, body, { demo: () => demo.markReceived(id, body) });
-
-/** GET /money/remittances → { rows, couriers, banks }: only `banks` (the money accounts) is read, for "Into". */
-export type RemittancesForms = { banks: { id: number; name: string }[]; couriers: { id: number; name: string }[] };
-export const getBankAccounts = () =>
-  api.get<RemittancesForms>('/money/remittances', { query: { status: 'draft' }, demo: () => demo.remittances() }).then((r) => r.banks);
+  api.post<MarkReceivedResult>(`/owner/courier-payments/${id}/received`, body, { demo: () => demo.markReceived(id, body) });

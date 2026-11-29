@@ -3,7 +3,7 @@ import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { applyOutcomes, getOwnerCouriers, type ApplyResult, type Outcome, type ProposedGroup } from '@/api/couriers';
+import { applyOutcomes, getOwnerCouriers, type ApplyResult, type ProposedGroup } from '@/api/couriers';
 import { ApiError } from '@/api/client';
 import { count, time } from '@/lib/format';
 import { useStore } from '@/lib/stores';
@@ -15,9 +15,8 @@ import { Icon } from '@/ui/Icon';
 import { T } from '@/ui/Text';
 import { colors, TOUCH } from '@/ui/theme';
 
-/** A group the apply route takes (the summary also counts cancelled / moving / unclear, which are not applied). */
-type Group = ProposedGroup & { outcome: Outcome };
-const applicable = (g: ProposedGroup): g is Group => g.outcome === 'delivered' || g.outcome === 'returned' || g.outcome === 'lost';
+/** A group the apply route takes as { group: { courierAccountId, outcome } } (contract §2: delivered, returned or lost). */
+type Group = ProposedGroup;
 const groupKey = (g: ProposedGroup) => `${g.courierAccountId}:${g.outcome}`;
 
 type Done = { applied: number; skipped: ApplyResult['skipped']; failed: { group: Group; message: string }[] };
@@ -29,7 +28,7 @@ export default function ApplyOutcomesScreen() {
   const [store] = useStore();
   // the same answer the Overview's default period loads, so it usually comes from the cache
   const q = useQuery({ queryKey: ['couriers', store, '30d'], queryFn: () => getOwnerCouriers({ ...periodRange('30d'), store }) });
-  const groups = useMemo(() => (q.data?.groups ?? []).filter(applicable).filter((g) => g.parcels > 0), [q.data]);
+  const groups = useMemo(() => (q.data?.groups ?? []).filter((g) => g.parcels > 0), [q.data]);
   const [off, setOff] = useState<Record<string, boolean>>({});
   const [seeded, setSeeded] = useState(false);
   const [done, setDone] = useState<Done | null>(null);

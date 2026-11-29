@@ -3,14 +3,15 @@ import { FlatList, RefreshControl, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { getCourierAccounts, getParcels, PARCEL_PAGE, type Parcel, type ParcelFilters, type ParcelStatus } from '@/api/couriers';
+import { getOwnerCouriers, getParcels, PARCEL_PAGE, type Parcel, type ParcelFilters, type ParcelStatus } from '@/api/couriers';
 import { count, date, rs } from '@/lib/format';
 import { STORES, storeName, useStore, type StoreId } from '@/lib/stores';
 import { Button, Card, Chip, ChipRow, Empty, ErrorState, Loading, Pill, Row, Sheet, Stack } from '@/ui/components';
 import { T } from '@/ui/Text';
 import { colors } from '@/ui/theme';
+import { periodRange } from './Overview';
 import { ChoiceRow, DropChip, Field, SearchBox } from './ui';
-import { daysBetween, pkDay, pkDayOf, PARCEL_STATUSES, plural, statusInfo, storeLabel, when } from './util';
+import { daysBetween, pkDay, pkDayOf, PARCEL_STATUSES, plural, statusInfo, when } from './util';
 
 /** A filter handed in from elsewhere (Overview's tiles, Apply outcomes' "See them"); `nonce` makes a repeat apply. */
 export type ParcelPreset = { status: ParcelStatus | null; courier: number | null; nonce: number };
@@ -55,7 +56,8 @@ export function Parcels({ header, preset }: { header: (sub: string) => ReactNode
     },
     placeholderData: keepPreviousData,
   });
-  const accounts = useQuery({ queryKey: ['courier-accounts'], queryFn: getCourierAccounts, staleTime: 3600_000 });
+  // the courier filter's accounts come with /owner/couriers (the Overview's default answer, so usually from the cache)
+  const accounts = useQuery({ queryKey: ['couriers', store, '30d'], queryFn: () => getOwnerCouriers({ ...periodRange('30d'), store }), select: (d) => d.courierAccounts, staleTime: 300_000 });
 
   const pages = list.data?.pages;
   const rows = useMemo(() => pages?.flatMap((p) => p.rows) ?? [], [pages]);
@@ -127,7 +129,7 @@ export function Parcels({ header, preset }: { header: (sub: string) => ReactNode
           {accounts.isPending ? <Loading /> : null}
           {accounts.isError ? <ErrorState error={accounts.error} onRetry={() => accounts.refetch()} /> : null}
           {accounts.data?.map((a) => (
-            <ChoiceRow key={a.id} title={a.name} sub={a.company !== a.name ? a.company : undefined} on={courier === a.id} onPress={() => (setCourier(a.id), setSheet(null))} />
+            <ChoiceRow key={a.id} title={a.name} sub={a.company && a.company !== a.name ? a.company : undefined} on={courier === a.id} onPress={() => (setCourier(a.id), setSheet(null))} />
           ))}
         </View>
       </Sheet>
@@ -181,7 +183,7 @@ function ParcelCard({ p }: { p: Parcel }) {
   const label = p.status === 'no_news' && silentDays !== null ? `No news ${silentDays} d` : st.short;
   const cod = codText(p);
   const days = plural(p.daysWithCourier, 'day');
-  const store = storeLabel(p.store);
+  const store = p.storeName;
   return (
     <Card
       tight

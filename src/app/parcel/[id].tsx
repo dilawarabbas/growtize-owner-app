@@ -54,8 +54,9 @@ export default function ParcelScreen() {
   const p = row.data ?? null;
   const courier = p?.courier ?? o?.booking.courierName ?? 'the courier';
   const title = o ? (o.booking.trackingNo ?? o.orderNo ?? `Order ${id}`) : 'Parcel';
-  const sub = o ? [courier === 'the courier' ? null : courier, o.orderNo, storeName(o.storeId)].filter(Boolean).join(' · ') : undefined;
-  const usualDays = o?.booking.courierAccountId ? (ageing.data?.rows.find((r) => r.courierAccountId === o.booking.courierAccountId)?.forecast.medianDays ?? null) : null;
+  const sub = o ? [courier === 'the courier' ? null : courier, o.orderNo, p?.storeName ?? storeName(o.storeId)].filter(Boolean).join(' · ') : undefined;
+  const accountId = p?.courierAccountId ?? o?.booking.courierAccountId ?? null;
+  const usualDays = accountId ? (ageing.data?.rows.find((r) => r.courierAccountId === accountId)?.forecast.medianDays ?? null) : null;
 
   return (
     <Screen

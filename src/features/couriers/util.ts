@@ -1,6 +1,5 @@
 import type { CourierPayment, Outcome, ParcelStatus } from '@/api/couriers';
-import { date, time, toNumber } from '@/lib/format';
-import { storeName } from '@/lib/stores';
+import { date, rs, time, toNumber } from '@/lib/format';
 import { ApiError } from '@/api/client';
 import type { Tone } from '@/ui/theme';
 
@@ -54,11 +53,6 @@ export function when(iso: string | null | undefined): string {
   if (d === pkDay(0)) return `Today ${time(iso)}`;
   if (d === pkDay(-1)) return `Yesterday ${time(iso)}`;
   return `${date(iso).slice(0, 5)} ${time(iso)}`;
-}
-
-/** "today 15:28", or "27-11-2026" */
-export function createdWhen(iso: string): string {
-  return pkDayOf(iso) === pkDay(0) ? `today ${time(iso)}` : date(iso);
 }
 
 export const plural = (n: number, one: string, many = one + 's') => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
@@ -157,32 +151,46 @@ export function outcomeNote(o: Outcome, courier: string): string {
 /** The Parcels status that shows a group's parcels. */
 export const OUTCOME_STATUS: Record<Outcome, ParcelStatus> = { delivered: 'delivered', returned: 'returned', lost: 'lost' };
 
-/* ---------- courier payments ---------- */
+/* ---------- courier payments (contract §4) ---------- */
 
-/** The pill for a payment: Expected / Due today / Due tomorrow / Late / Received. */
-export function paymentPill(p: CourierPayment): { label: string; tone: Tone } {
+/** The pill for a payment: Expected / Late (still expected `overdueDays` after the courier's day) / Disputed / Received. */
+export function paymentPill(p: Pick<CourierPayment, 'status' | 'overdue'>): { label: string; tone: Tone } {
   if (p.status === 'received') return { label: 'Received', tone: 'ok' };
-  if (p.status === 'late') return { label: 'Late', tone: 'bad' };
-  const d = daysBetween(pkDay(0), p.dueOn);
-  if (d < 0) return { label: 'Late', tone: 'bad' };
-  if (d === 0) return { label: 'Due today', tone: 'warn' };
-  if (d === 1) return { label: 'Due tomorrow', tone: 'warn' };
+  if (p.status === 'disputed') return { label: 'Disputed', tone: 'bad' };
+  if (p.overdue) return { label: 'Late', tone: 'bad' };
   return { label: 'Expected', tone: 'warn' };
 }
 
-/** "Created today 15:28 · due in your bank by 01-12-2026" / "Received 28-11-2026 into HBL · marked by …" */
-export function paymentLine(p: CourierPayment): string {
-  if (p.received) {
-    const diff = decToPaisa(p.received.amount) - decToPaisa(p.amount);
-    return `Received ${ymdToDmy(p.received.on)} into ${p.received.account} · ${diff ? `amount differed by ${rsPaisa(Math.abs(diff))}` : `marked by ${p.received.by}`}`;
-  }
-  const created = createdWhen(p.createdAt);
-  return pkDayOf(p.createdAt) === pkDay(0) ? `Created ${created} · due in your bank by ${ymdToDmy(p.dueOn)}` : `Created ${created} · due by ${ymdToDmy(p.dueOn)}`;
+/** "today" or "27-11-2026" for a YYYY-MM-DD */
+export function dayWords(ymd: string): string {
+  if (ymd === pkDay(0)) return 'today';
+  if (ymd === pkDay(-1)) return 'yesterday';
+  return ymdToDmy(ymd);
 }
 
-/** A parcel's store, whether Growtize sends its id or its name. */
-export function storeLabel(v: number | string | null | undefined): string {
-  return typeof v === 'number' ? storeName(v) : (v ?? '–');
+/** The day an expected payment turns Late: the courier's day plus `overdueDays`. */
+export function lateAfter(p: Pick<CourierPayment, 'issuedOn'>, overdueDays: number): string | null {
+  return p.issuedOn ? addDays(p.issuedOn, overdueDays) : null;
+}
+
+/** The money a payment is about: what came in once marked, else what the courier says it paid (null: it does not say). */
+export function paymentAmount(p: Pick<CourierPayment, 'amount' | 'received'>): string | null {
+  return p.received?.amount ?? p.amount;
+}
+
+/**
+ * "Sonic paid today · expected in your bank by 04-12-2026", "Received 28-11-2026 into HBL · ref FT26330551",
+ * "Rs 454,500 came in 23-11-2026 into HBL · waits for a decision in the portal"
+ */
+export function paymentLine(p: Pick<CourierPayment, 'courier' | 'issuedOn' | 'status' | 'overdue' | 'received'>, overdueDays: number): string {
+  const r = p.received;
+  const into = r?.bank ? ` into ${r.bank}` : '';
+  if (p.status === 'received') return `Received${r?.on ? ` ${ymdToDmy(r.on)}` : ''}${into}${r?.bankRef ? ` · ref ${r.bankRef}` : ''}`;
+  if (p.status === 'disputed') return `${r?.amount ? rs(r.amount) : 'Another amount'} came in${r?.on ? ` ${ymdToDmy(r.on)}` : ''}${into} · waits for a decision in the portal`;
+  if (!p.issuedOn) return `${p.courier} gave no day for it`;
+  const late = lateAfter(p, overdueDays)!;
+  if (p.overdue) return `${p.courier} paid ${dayWords(p.issuedOn)} · ${plural(daysBetween(p.issuedOn, pkDay(0)), 'day')} ago, not marked received`;
+  return `${p.courier} paid ${dayWords(p.issuedOn)} · expected in your bank by ${ymdToDmy(late)}`;
 }
 
 /** The words for a failed money action; a refused fingerprint has its own. */
