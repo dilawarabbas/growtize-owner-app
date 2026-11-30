@@ -36,10 +36,12 @@ export default function BriefScreen() {
 /** What waits now, in words (the e-mail's "needs attention" lines); empty when nothing does. */
 function lookAt(b: Brief): string[] {
   const out: string[] = [];
-  const s = b.stuck;
-  if (s.inTransit) out.push(`${plural(s.inTransit, 'parcel')} with the courier over 7 days.`);
-  if (s.toVerify) out.push(`${plural(s.toVerify, 'order')} waiting over a day to be verified.`);
-  if (s.toPack) out.push(`${plural(s.toPack, 'order')} waiting over 2 days to be packed.`);
+  if (b.stuck.toVerify) out.push(`${plural(b.stuck.toVerify, 'order')} waiting over a day to be verified.`);
+  const l = b.late;
+  if (l.pack) out.push(`${plural(l.pack, 'order')} late to be packed.`);
+  if (l.book) out.push(`${plural(l.book, 'order')} late to be booked with a courier.`);
+  if (l.handover) out.push(`${plural(l.handover, 'parcel')} late to be handed to the courier.`);
+  if (l.deliver) out.push(`${plural(l.deliver, 'parcel')} late to be delivered.`);
   if (b.held.items) out.push(`${plural(b.held.items, 'courier line')} (${rs(b.held.amount)}) waiting for someone in Courier remittances.`);
   if (b.belowZero.items) out.push(`${plural(b.belowZero.items, 'item')} below zero in stock${b.belowZero.names.length ? `: ${b.belowZero.names.join(', ')}${b.belowZero.items > b.belowZero.names.length ? ', …' : ''}` : ''}.`);
   if (b.lowStock) out.push(`${plural(b.lowStock, 'item')} below their minimum stock.`);

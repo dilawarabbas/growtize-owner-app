@@ -232,7 +232,10 @@ export type Brief = {
   /** courier money waiting for a person: statement lines not matched, payouts left as drafts */
   held: { items: number; amount: string };
   /** stuck now: with the courier over 7 days, to verify over a day, to pack over 2 days */
-  stuck: { inTransit: number; toVerify: number; toPack: number };
+  /** waiting to be verified more than a day (count, as of now) */
+  stuck: { toVerify: number };
+  /** late orders by stage against Settings › Order display › Dispatch times (counts, as of now; contract §2) */
+  late: { pack: number; book: number; handover: number; deliver: number };
   belowZero: { items: number; names: string[] };
   lowStock: number;
   failedMessages: number;
