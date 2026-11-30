@@ -82,6 +82,7 @@ const history: ApprovalRow[] = [
   past(90, 'order_discount', 'PS-118120', 'order', '700.00', 'approved', today(10, 5), null),
   past(89, 'points', 'C-18877', 'customer', '600', 'rejected', daysAgo(1, 18, 40), 'Not a loyalty case'),
   past(88, 'courier_writeoff', 'PS-117455', 'order', '2180.00', 'approved', daysAgo(1, 12, 15), 'Courier lost it'),
+  past(89, 'exchange_waiver', 'PS-117610', 'order', '350.00', 'approved', daysAgo(1, 14, 5), 'Exchanged for a larger jar; price difference let off'),
   past(87, 'order_discount', 'OK-20380', 'order', '900.00', 'expired', daysAgo(2, 15, 0), 'The order changed after this was asked (someone worked on it), so nothing was done.'),
   past(86, 'refund', 'PS-117201', 'order', '3200.00', 'rejected', daysAgo(3, 16, 30), 'Replace instead'),
 ];

@@ -38,7 +38,7 @@ export type InboxSource = 'approval' | 'price_batch' | 'stock_repair';
 
 /**
  * The card's kind. Approval requests map their action (order_discount → discount, phone_order, refund, points,
- * courier_writeoff → writeoff); a price batch waiting for approval is "price" and an open stock repair "stock".
+ * courier_writeoff → writeoff, exchange_waiver → discount); a price batch waiting for approval is "price" and an open stock repair "stock".
  */
 export type InboxKind = 'refund' | 'discount' | 'phone_order' | 'points' | 'writeoff' | 'price' | 'stock';
 export const INBOX_KINDS: readonly InboxKind[] = ['refund', 'discount', 'phone_order', 'points', 'writeoff', 'price', 'stock'];
@@ -164,7 +164,8 @@ export const inboxOrderId = (it: Pick<InboxItem, 'link'>): number | null => (it.
 /* Approval requests (existing: apps/api/src/approvals)                 */
 /* ------------------------------------------------------------------ */
 
-export type ApprovalAction = 'order_discount' | 'phone_order' | 'refund' | 'points' | 'courier_writeoff';
+/** exchange_waiver: an exchange's price difference let off (contract §2: shown in the inbox as "discount") */
+export type ApprovalAction = 'order_discount' | 'phone_order' | 'refund' | 'points' | 'courier_writeoff' | 'exchange_waiver';
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired';
 
 /** packages/db/src/approvals/service.ts ApprovalRow */
@@ -219,9 +220,10 @@ export const ACTION_SHORT: Record<ApprovalAction, string> = {
   refund: 'Refund',
   points: 'Points',
   courier_writeoff: 'Write-off',
+  exchange_waiver: 'Exchange waiver',
 };
 
-export const ACTION_TONE: Record<ApprovalAction, Tone> = { order_discount: 'warn', phone_order: 'warn', refund: 'bad', points: 'ok', courier_writeoff: 'bad' };
+export const ACTION_TONE: Record<ApprovalAction, Tone> = { order_discount: 'warn', phone_order: 'warn', refund: 'bad', points: 'ok', courier_writeoff: 'bad', exchange_waiver: 'warn' };
 
 /** What the request is about, without a customer's name: "PS-118204" or "C-20931". */
 export function approvalRef(r: Pick<ApprovalRow, 'entity'>): string {
@@ -389,5 +391,5 @@ export function reasonNote(reason: string): string {
 }
 
 export function actionKind(a: ApprovalAction): InboxKind {
-  return a === 'order_discount' ? 'discount' : a === 'courier_writeoff' ? 'writeoff' : a;
+  return a === 'order_discount' || a === 'exchange_waiver' ? 'discount' : a === 'courier_writeoff' ? 'writeoff' : a;
 }

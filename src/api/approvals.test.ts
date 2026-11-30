@@ -1,5 +1,5 @@
 import { ApiError, api } from './client';
-import { getApproval, getStockRepair, inboxAmount, rejectStockRepair, reviewRoute, type InboxItem } from './approvals';
+import { ACTION_SHORT, actionKind, getApproval, getStockRepair, inboxAmount, rejectStockRepair, reviewRoute, type InboxItem } from './approvals';
 
 jest.mock('@/config', () => ({ API_BASE: 'https://portal.growtize.com/api/v2', DEMO: false }));
 jest.mock('./client', () => {
@@ -46,5 +46,14 @@ describe('approvals calls', () => {
   it('opens a price batch or stock repair card through its link', () => {
     const card = { source: 'stock_repair', id: 12, kind: 'stock', amount: '-1.00', unit: 'rupees', link: { screen: 'stock_repair', id: 12 } } as InboxItem;
     expect(reviewRoute(card)).toEqual({ pathname: '/stock-repair/[id]', params: { id: '12' } });
+  });
+});
+
+describe('approval kinds', () => {
+  it('files an exchange waiver under Discount, with its own label (contract §2)', () => {
+    expect(actionKind('exchange_waiver')).toBe('discount');
+    expect(actionKind('order_discount')).toBe('discount');
+    expect(actionKind('courier_writeoff')).toBe('writeoff');
+    expect(ACTION_SHORT.exchange_waiver).toBe('Exchange waiver');
   });
 });

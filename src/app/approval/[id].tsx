@@ -33,6 +33,7 @@ const WHY: Record<ApprovalAction, string> = {
   phone_order: 'Discount above the role’s limit',
   points: 'Above the role’s points limit',
   courier_writeoff: 'Write-offs need owner approval',
+  exchange_waiver: 'Letting off an exchange’s price difference needs owner approval',
 };
 
 export default function ApprovalDetailScreen() {
