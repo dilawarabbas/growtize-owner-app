@@ -42,3 +42,7 @@ yarn-error.*
 
 # Firebase config: supplied by the EAS file secret GOOGLE_SERVICES_JSON, never committed
 google-services.json
+
+# release bundles built locally (upload to Play, never commit)
+/release/
+*.aab

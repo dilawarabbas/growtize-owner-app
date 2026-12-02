@@ -45,6 +45,28 @@ Push notifications need Firebase's `google-services.json` for `com.growtize.puls
 put it in the project folder for a local build (git-ignored, never committed) or set the EAS file variable
 `GOOGLE_SERVICES_JSON`. Without it the app builds and runs, but cannot turn notifications on.
 
+## Release build (Google Play)
+
+Release bundles are built on a Mac, not on EAS, and signed with the Play **upload key** (Play App Signing keeps the
+app signing key). The key and its password stay outside the repo; `plugins/withReleaseSigning.js` reads them from
+`~/.gradle/gradle.properties` and stops any release build without them, so the debug key can never sign a release:
+
+```
+GROWTIZE_UPLOAD_STORE_FILE=/absolute/path/to/growtize-pulse-upload.jks
+GROWTIZE_UPLOAD_KEY_ALIAS=upload
+GROWTIZE_UPLOAD_STORE_PASSWORD=...
+GROWTIZE_UPLOAD_KEY_PASSWORD=...
+```
+
+Raise `versionCode` (and `version` in `app.json` for a visible change) before each upload: Play rejects a code it has
+seen. Then, with `google-services.json` in place:
+
+```bash
+npx expo prebuild --platform android --no-install && cd android && ./gradlew bundleRelease
+```
+
+The bundle is `android/app/build/outputs/bundle/release/app-release.aab`; `release/` and `*.aab` are git-ignored.
+
 ## Checks
 
 ```bash
@@ -70,7 +92,7 @@ npm test
 | `src/auth/` | Sign-in state, secure storage, fingerprint unlock and step-up |
 | `src/ui/` | Theme, text, icons, components, small charts |
 | `src/lib/` | Formatting (rupees, dd-mm-yyyy, Pakistan time) and the shared store filter |
-| `plugins/` | Expo config plugins. `withNetworkTimeouts` gives the HTTP client timeouts and a 15 s connection ping (React Native's default has none, so a dead connection hung every screen) |
+| `plugins/` | Expo config plugins. `withNetworkTimeouts` gives the HTTP client timeouts and a 15 s connection ping (React Native's default has none, so a dead connection hung every screen); `withReleaseSigning` signs release builds with the upload key only |
 
 ## Rules kept
 
