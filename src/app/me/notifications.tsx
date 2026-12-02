@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AppState, Linking, Pressable, TextInput, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import { getNotificationSettings, parseMobile, putNotificationSettings, showMobile, type NotificationChoices, type NotificationSettings, type PushServer } from '@/api/settings';
 import { AppBar, Banner, Button, Card, ErrorState, List, ListRow, Loading, Screen, SectionLabel, Sheet, Stack, SwitchRow } from '@/ui/components';
+import { ensurePushRegistered, phonePushState, registerForPush } from '@/lib/push';
 import { Icon } from '@/ui/Icon';
 import { T } from '@/ui/Text';
 import { colors, fonts, radius, TOUCH } from '@/ui/theme';
@@ -76,6 +77,7 @@ export default function NotificationsScreen() {
         {s ? (
           <>
             <SectionLabel>Channels</SectionLabel>
+            <PhonePush />
             {pushProblem ? (
               <Card kind="amber" tight>
                 <T v="sm" color="#3D2A05">{pushProblem}</T>
@@ -254,5 +256,54 @@ function TimeField({ label, value, onSave, onBad }: { label: string; value: stri
         style={{ height: TOUCH, borderWidth: 1, borderColor: colors.line2, borderRadius: radius.md, paddingHorizontal: 14, fontFamily: fonts.regular, fontSize: 16, color: colors.fg, fontVariant: ['tabular-nums'] }}
       />
     </View>
+  );
+}
+
+/**
+ * This phone's own switch: after "Not now" at set-up (or notifications refused), the way to turn push on later. Shown
+ * only while the phone does not allow notifications; coming back from Android settings checks again and registers.
+ */
+function PhonePush() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['phone-push'], queryFn: phonePushState });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st !== 'active') return;
+      void ensurePushRegistered();
+      void qc.invalidateQueries({ queryKey: ['phone-push'] });
+    });
+    return () => sub.remove();
+  }, [qc]);
+
+  if (!q.data || q.data === 'on') return null;
+  const blocked = q.data === 'blocked';
+
+  const turnOn = async () => {
+    setError(null);
+    if (blocked) {
+      void Linking.openSettings();
+      return;
+    }
+    setBusy(true);
+    try {
+      await registerForPush();
+    } catch (e) {
+      setError((e as { code?: string }).code === 'NETWORK' ? 'No connection, so Growtize could not be told about this phone. Try again.' : 'Notifications could not be set up on this phone. Try again.');
+    } finally {
+      setBusy(false);
+      void qc.invalidateQueries({ queryKey: ['phone-push'] });
+    }
+  };
+
+  return (
+    <Card kind="amber" tight>
+      <T v="sm" b color="#3D2A05">Notifications are off on this phone</T>
+      <T v="sm" color="#3D2A05">{blocked ? 'Android blocks them for Growtize Pulse. Turn them on in its settings, then come back.' : 'Alerts still show in the app, but nothing reaches this phone.'}</T>
+      {error ? <T v="sm" tone="bad" accessibilityRole="alert">{error}</T> : null}
+      <Button title={blocked ? 'Open Android settings' : 'Turn on notifications'} icon="bell" busy={busy} onPress={() => void turnOn()} />
+    </Card>
   );
 }

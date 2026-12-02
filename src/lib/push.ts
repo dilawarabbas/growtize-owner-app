@@ -32,6 +32,17 @@ export async function ensureChannels(): Promise<void> {
 export type PushResult = 'registered' | 'denied';
 
 /**
+ * Whether this phone lets the app show notifications: 'on'; 'ask' (not allowed yet, the app may ask: "Not now" at
+ * set-up); 'blocked' (refused, only Android settings can turn it on).
+ */
+export async function phonePushState(): Promise<'on' | 'ask' | 'blocked'> {
+  if (DEMO) return 'on';
+  const perm = await Notifications.getPermissionsAsync();
+  if (perm.granted) return 'on';
+  return perm.canAskAgain ? 'ask' : 'blocked';
+}
+
+/**
  * Asks for permission (once), gets this phone's push token and gives it to Growtize.
  * Resolves 'denied' when the person says no; throws when the token cannot be got or sent (no connection, no FCM).
  */

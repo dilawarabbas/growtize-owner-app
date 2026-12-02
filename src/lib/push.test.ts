@@ -1,7 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import { postPushToken, markAlertsRead } from '@/api/settings';
-import { CHANNELS, alertHref, ensurePushRegistered, forgetPushToken, pushLink, registerForPush, registerPushForNewSession, watchPushToken } from './push';
+import { CHANNELS, alertHref, ensurePushRegistered, forgetPushToken, phonePushState, pushLink, registerForPush, registerPushForNewSession, watchPushToken } from './push';
 
 jest.mock('@/config', () => ({ DEMO: false }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
@@ -90,6 +90,14 @@ describe('push', () => {
     expect(post).toHaveBeenCalledWith('fcm-rotated-token-9876543210', 'fcm');
     expect(N.getDevicePushTokenAsync).not.toHaveBeenCalled();
     stop();
+  });
+
+  it('says whether this phone gets push: on, can ask (after "Not now"), or blocked in Android settings', async () => {
+    await expect(phonePushState()).resolves.toBe('on');
+    N.getPermissionsAsync.mockResolvedValueOnce({ granted: false, canAskAgain: true } as never);
+    await expect(phonePushState()).resolves.toBe('ask');
+    N.getPermissionsAsync.mockResolvedValueOnce({ granted: false, canAskAgain: false } as never);
+    await expect(phonePushState()).resolves.toBe('blocked');
   });
 
   it('never asks for permission at start, and sends nothing when notifications are not allowed', async () => {
