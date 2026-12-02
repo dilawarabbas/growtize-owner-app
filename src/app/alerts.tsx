@@ -138,12 +138,14 @@ export default function Alerts() {
 
 function AlertRow({ a, first, onPress }: { a: OwnerAlert; first: boolean; onPress: () => void }) {
   const sv = SEVERITY[a.severity];
+  // it points at a screen the app does not have (people, roles): say where it is instead of a tap that does nothing
+  const portalOnly = a.link !== null && alertHref(a.link) === null;
   const isNew = !a.readAt;
   const resolved = a.resolvedAt !== null;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${isNew ? 'New. ' : ''}${resolved ? 'Resolved. ' : ''}${sv.word}. ${a.title}. ${a.text}. ${time(a.createdAt)}${resolved ? `. Resolved at ${time(a.resolvedAt)}` : ''}`}
+      accessibilityLabel={`${isNew ? 'New. ' : ''}${resolved ? 'Resolved. ' : ''}${sv.word}. ${a.title}. ${a.text}. ${time(a.createdAt)}${resolved ? `. Resolved at ${time(a.resolvedAt)}` : ''}${portalOnly ? '. Open it in the portal on a computer' : ''}`}
       onPress={onPress}
       style={({ pressed }) => [
         { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 12, paddingHorizontal: 16, minHeight: 56 },
@@ -160,6 +162,7 @@ function AlertRow({ a, first, onPress }: { a: OwnerAlert; first: boolean; onPres
           <T v="xs" muted num>{time(a.createdAt)}</T>
         </View>
         <T v="sm" muted>{a.text}</T>
+        {portalOnly ? <T v="xs" color={colors.accent}>Open it in the portal on a computer</T> : null}
         {resolved ? (
           <View style={{ alignSelf: 'flex-start', marginTop: 2 }}>
             <Pill tone="ok">{`Resolved ${date(a.resolvedAt) === date(a.createdAt) ? time(a.resolvedAt) : dateTime(a.resolvedAt)}`}</Pill>
