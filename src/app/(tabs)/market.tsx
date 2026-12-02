@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { FLAG_LABEL, getMarket, getSites, sizeName, type CompetitorFlag, type CompetitorSites, type MarketRow } from '@/api/market';
+import { FLAG_LABEL, getMarket, getSites, sizeName, suggestedBelowFloor, type CompetitorFlag, type CompetitorSites, type MarketRow } from '@/api/market';
 import { useStore } from '@/lib/stores';
 import { count, date, rs, rsShort, time } from '@/lib/format';
 import { AppBar, Button, Empty, ErrorState, Grid, List, Loading, Pill, Row, Screen, Stack } from '@/ui/components';
@@ -205,7 +205,7 @@ function MarketItemRow({ r, first, on, onToggle, filter }: { r: MarketRow; first
       </Pressable>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${name}, ${p.text}. Ours ${rs(r.price)}, lowest ${rs(r.advice.lowest)}, median ${rs(r.advice.median)}, suggested ${rs(r.advice.suggested)}. ${rs(r.sales30.amount)} sold in 30 days. Opens the size.`}
+        accessibilityLabel={`${name}, ${p.text}. Ours ${rs(r.price)}, lowest ${rs(r.advice.lowest)}, median ${rs(r.advice.median)}, suggested ${rs(r.advice.suggested)}${suggestedBelowFloor(r.advice) ? ', below your floor' : ''}. ${rs(r.sales30.amount)} sold in 30 days. Opens the size.`}
         onPress={() => router.push({ pathname: '/market/[id]', params: { id: String(r.catalogItemId) } })}
         style={({ pressed }) => [{ flex: 1, paddingVertical: 12, paddingRight: 16, gap: 3 }, pressed && { backgroundColor: colors.surface2 }]}
       >
@@ -221,7 +221,8 @@ function MarketItemRow({ r, first, on, onToggle, filter }: { r: MarketRow; first
         <Row between>
           <T v="xs" muted>
             {'Suggested '}
-            <T v="xs" b tone="ok">{r.advice.suggested ? rs(r.advice.suggested) : '–'}</T>
+            <T v="xs" b tone={suggestedBelowFloor(r.advice) ? 'warn' : 'ok'}>{r.advice.suggested ? rs(r.advice.suggested) : '–'}</T>
+            {suggestedBelowFloor(r.advice) ? <T v="xs" tone="warn">{' · below your floor'}</T> : null}
           </T>
           <T v="xs" muted>{`${rsShort(r.sales30.amount)} in 30 days`}</T>
         </Row>

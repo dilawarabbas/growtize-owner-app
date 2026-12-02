@@ -71,7 +71,7 @@ export default function FingerprintSetup() {
 
       <View style={{ gap: 10, marginBottom: 24 }}>
         {[
-          'Opens the app, and confirms any approval of money over Rs 2,000.',
+          'Opens the app, and confirms every approval, price change and payment before it goes through.',
           'Your fingerprint stays on the phone; Growtize never sees it.',
           'Uses the fingerprints already set up in Android settings.',
         ].map((line) => (

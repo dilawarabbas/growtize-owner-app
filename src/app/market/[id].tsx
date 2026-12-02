@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import { cachedSizes, decideMatch, getMarketSize, packText, POSITION_LABEL, sizeName, type CompetitorOffer, type CompetitorRow } from '@/api/market';
+import { cachedSizes, decideMatch, getMarketSize, packText, POSITION_LABEL, sizeName, suggestedBelowFloor, type CompetitorOffer, type CompetitorRow } from '@/api/market';
 import { count, date, rs, rsShort, time, toNumber } from '@/lib/format';
 import { AppBar, Button, Card, Empty, ErrorState, Loading, Pill, Row, Screen, Stack } from '@/ui/components';
 import { Legend } from '@/ui/charts';
@@ -59,6 +59,11 @@ function Body({ r }: { r: CompetitorRow }) {
       <Costs r={r} />
       <Offers r={r} />
 
+      {suggested && suggestedBelowFloor(r.advice) ? (
+        <Card kind="amber" tight>
+          <T v="sm" color="#3D2A05">{`The suggested ${rs(suggested)} is below your floor of ${rs(r.advice.floor)}, the lowest price you set to keep your margin. Check it before using it.`}</T>
+        </Card>
+      ) : null}
       {suggested ? (
         <Button
           title={`Use ${rs(suggested)} in a price draft`}
