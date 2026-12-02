@@ -129,7 +129,7 @@ function Losses({ d, period, store }: { d: RealisedSummary; period: Period; stor
         {d.losses.map((l, i) => {
           const g = byKey.get(l.key);
           const returned = g && g.orders ? `${pct((g.cameBack / g.orders) * 100, 0)} returned · ` : '';
-          const sub = `${returned}${count(l.orders)} orders`;
+          const sub = `${returned}${count(l.orders)} ${l.orders === 1 ? 'order' : 'orders'}`;
           return (
             <LineRow
               key={l.key}

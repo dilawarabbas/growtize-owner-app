@@ -36,13 +36,13 @@ export function Payments({ header }: { header: (sub: string) => ReactNode }) {
   const open = sum ? sum.expected + sum.disputed : 0;
 
   return (
-    <Screen header={header('What the couriers say they paid you')} refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
+    <Screen header={header('What the couriers say they paid you')} onRefresh={() => q.refetch()}>
       {sum ? (
         <Grid cols={2}>
           <Card tight kind="amber">
             <T v="xs" color="#6E4300">Expected</T>
             <T v="kpi" numberOfLines={1} adjustsFontSizeToFit>{rs(sum.amount)}</T>
-            <T v="xs" color="#6E4300">{sum.expected ? `${plural(sum.expected, 'payment')} to confirm` : 'Nothing to confirm'}</T>
+            <T v="xs" color="#6E4300">{sum.expected ? `from ${plural(sum.expected, 'payment')}` : 'No payment expected'}</T>
           </Card>
           <Card tight kind={sum.overdue || sum.disputed ? 'rose' : 'plain'}>
             <T v="xs" muted>Late or disputed</T>

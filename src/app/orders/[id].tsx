@@ -62,11 +62,7 @@ export default function OrderDetailScreen() {
   return (
     <Screen
       header={<AppBar title={o ? (o.orderNo ?? `Our #${o.id}`) : 'Order'} sub={o ? `${storeName(o.storeId)} · placed ${date(o.placedAt)} · ${o.source}` : undefined} />}
-      refreshing={q.isRefetching}
-      onRefresh={() => {
-        void q.refetch();
-        void ev.refetch();
-      }}
+      onRefresh={() => Promise.all([q.refetch(), ev.refetch()])}
     >
       {q.isPending ? <Loading /> : null}
       {q.isError ? <ErrorState error={q.error} onRetry={() => void q.refetch()} /> : null}

@@ -51,8 +51,7 @@ export default function ApprovalHistoryScreen() {
     <Screen
       header={<AppBar title="Approval history" sub={decided !== null ? `${count(decided)} decided${filter === 'all' ? '' : ` · ${FILTERS.find((f) => f.key === filter)?.label.toLowerCase()}`}` : undefined} />}
       padded={false}
-      refreshing={q.isRefetching && !q.isFetchingNextPage}
-      onRefresh={() => void q.refetch()}
+      onRefresh={() => q.refetch()}
     >
       <ChipRow>
         {FILTERS.map((f) => (

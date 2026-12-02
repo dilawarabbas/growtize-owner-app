@@ -61,13 +61,7 @@ export default function ParcelScreen() {
   return (
     <Screen
       header={<AppBar title={title} sub={sub} />}
-      refreshing={order.isRefetching || events.isRefetching}
-      onRefresh={() => {
-        order.refetch();
-        events.refetch();
-        payment.refetch();
-        row.refetch();
-      }}
+      onRefresh={() => Promise.all([order.refetch(), events.refetch(), payment.refetch(), row.refetch()])}
     >
       {order.isPending ? <Loading /> : null}
       {order.isError ? <ErrorState error={order.error} onRetry={() => order.refetch()} /> : null}

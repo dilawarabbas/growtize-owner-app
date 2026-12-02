@@ -41,6 +41,10 @@ npx eas-cli@latest build --profile development --platform android
 npx expo run:android
 ```
 
+Push notifications need Firebase's `google-services.json` for `com.growtize.pulse` (the project Growtize sends from):
+put it in the project folder for a local build (git-ignored, never committed) or set the EAS file variable
+`GOOGLE_SERVICES_JSON`. Without it the app builds and runs, but cannot turn notifications on.
+
 ## Checks
 
 ```bash
@@ -66,6 +70,7 @@ npm test
 | `src/auth/` | Sign-in state, secure storage, fingerprint unlock and step-up |
 | `src/ui/` | Theme, text, icons, components, small charts |
 | `src/lib/` | Formatting (rupees, dd-mm-yyyy, Pakistan time) and the shared store filter |
+| `plugins/` | Expo config plugins. `withNetworkTimeouts` gives the HTTP client timeouts and a 15 s connection ping (React Native's default has none, so a dead connection hung every screen) |
 
 ## Rules kept
 

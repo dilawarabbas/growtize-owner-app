@@ -83,7 +83,6 @@ export default function Alerts() {
   return (
     <Screen
       padded={false}
-      refreshing={q.isRefetching && !q.isFetchingNextPage}
       onRefresh={() => q.refetch()}
       header={
         <AppBar

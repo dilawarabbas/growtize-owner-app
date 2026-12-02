@@ -31,7 +31,7 @@ export default function CompetitorsScreen() {
   const review = summary.data?.counts.to_review ?? 0;
 
   return (
-    <Screen header={<AppBar title="Competitor sites" sub="Read every morning at 06:00" />} refreshing={sites.isRefetching} onRefresh={() => sites.refetch()}>
+    <Screen header={<AppBar title="Competitor sites" sub="Read every morning at 06:00" />} onRefresh={() => sites.refetch()}>
       {sites.isPending ? <Loading /> : null}
       {sites.isError ? <ErrorState error={sites.error} onRetry={() => sites.refetch()} /> : null}
       {sites.data && !sites.data.sites.length ? <Empty title="No competitor sites yet" detail="Add them on the portal in Catalog › Competitor pricing." icon="tag" /> : null}

@@ -101,8 +101,7 @@ export default function PriceBatchScreen() {
   return (
     <Screen
       header={<AppBar title="Price batch" sub={b ? `${b.storeName} · ${count(b.sizes)} sizes · made by ${b.createdBy} ${ago(b.createdAt)}` : undefined} />}
-      refreshing={q.isRefetching}
-      onRefresh={() => void q.refetch()}
+      onRefresh={() => q.refetch()}
     >
       {q.isPending ? <Loading /> : null}
       {q.isError ? <ErrorState error={q.error} onRetry={() => void q.refetch()} /> : null}
@@ -137,7 +136,7 @@ export default function PriceBatchScreen() {
             <T v="xs" muted>
               {`* At the last 30 days' sales. ${b.note ?? card.data?.reason ?? b.summary}${/[.!?]$/.test(b.note ?? card.data?.reason ?? b.summary) ? '' : '.'} Applied prices can be undone in the portal.`}
             </T>
-            <T v="xs" muted>{`${count(b.totals.raised)} raised · ${count(b.totals.lowered)} lowered${b.totals.bundles ? ` · ${count(b.totals.bundles)} bundles re-summed` : ''}`}</T>
+            <T v="xs" muted>{`${count(b.totals.raised)} raised · ${count(b.totals.lowered)} lowered${b.totals.bundles ? ` · ${count(b.totals.bundles)} ${b.totals.bundles === 1 ? 'bundle' : 'bundles'} re-summed` : ''}`}</T>
           </Card>
 
           <Row between style={{ paddingHorizontal: 4, paddingTop: 4 }}>

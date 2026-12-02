@@ -20,6 +20,7 @@
       ]
     },
     "plugins": [
+      "./plugins/withNetworkTimeouts",
       "expo-router",
       "expo-status-bar",
       [

@@ -116,7 +116,7 @@ export default function StockRepairScreen() {
   const loss = r ? toNumber(r.valueChange) < 0 : false;
 
   return (
-    <Screen header={<AppBar title="Stock repair" sub={r ? `${r.name} · proposed ${ago(r.foundAt)}` : undefined} />} refreshing={q.isRefetching} onRefresh={() => void q.refetch()}>
+    <Screen header={<AppBar title="Stock repair" sub={r ? `${r.name} · proposed ${ago(r.foundAt)}` : undefined} />} onRefresh={() => q.refetch()}>
       {q.isPending ? <Loading /> : null}
       {q.isError ? <ErrorState error={q.error} onRetry={() => void q.refetch()} /> : null}
       {q.isSuccess && !r ? <Empty title="Not found" detail="Growtize has no such stock fix." icon="history" /> : null}

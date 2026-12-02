@@ -48,7 +48,7 @@ export function Overview({ header, openParcels }: { header: (sub: string) => Rea
   const sub = `${storeName(store)} · ${PERIODS.find((p) => p.key === period)!.sub}`;
 
   return (
-    <Screen header={header(sub)} padded={false} refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
+    <Screen header={header(sub)} padded={false} onRefresh={() => q.refetch()}>
       <ChipRow>
         {PERIODS.map((p) => (
           <Chip key={p.key} label={p.label} on={p.key === period} onPress={() => setPeriod(p.key)} />

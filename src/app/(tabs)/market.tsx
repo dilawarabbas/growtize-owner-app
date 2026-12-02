@@ -125,12 +125,7 @@ export default function MarketScreen() {
     <Screen
       header={<AppBar title="Market" sub={readLine(sites.data)} back={false} avatar />}
       padded={false}
-      refreshing={list.isRefetching}
-      onRefresh={() => {
-        list.refetch();
-        sites.refetch();
-        if (filter !== 'all') summary.refetch();
-      }}
+      onRefresh={() => Promise.all([list.refetch(), sites.refetch(), filter !== 'all' ? summary.refetch() : null])}
       footer={footer}
     >
       <StoreChips />

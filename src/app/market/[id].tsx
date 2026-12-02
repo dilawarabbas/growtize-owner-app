@@ -34,7 +34,7 @@ export default function MarketItemScreen() {
   const sub = r ? [r.store, sales30 ? `${count(sales30.qty)} sold in 30 days` : null, sales30 ? rsShort(sales30.amount) : null].filter(Boolean).join(' · ') : undefined;
 
   return (
-    <Screen header={<AppBar title={title} sub={sub} />} refreshing={item.isRefetching} onRefresh={() => item.refetch()}>
+    <Screen header={<AppBar title={title} sub={sub} />} onRefresh={() => item.refetch()}>
       {item.isPending && valid && !r ? <Loading /> : null}
       {item.isError && !gone && !r ? <ErrorState error={item.error} onRetry={() => item.refetch()} /> : null}
       {gone ? <Empty title="No offers for this size" detail="Its competitor matches were rejected or have not been seen for days." icon="tag" /> : null}

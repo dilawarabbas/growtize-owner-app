@@ -25,7 +25,7 @@ export default function BriefScreen() {
   const b = q.data;
 
   return (
-    <Screen header={<AppBar title="Daily brief" sub={b ? `${weekday(b.day)} ${dayText(b.day)}` : undefined} />} refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
+    <Screen header={<AppBar title="Daily brief" sub={b ? `${weekday(b.day)} ${dayText(b.day)}` : undefined} />} onRefresh={() => q.refetch()}>
       {q.isPending ? <Loading /> : null}
       {q.isError && !b ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : null}
       {b ? <BriefBody b={b} /> : null}

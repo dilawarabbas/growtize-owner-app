@@ -68,7 +68,7 @@ export default function NotificationsScreen() {
   const emailTo = s?.emailTo ?? [];
 
   return (
-    <Screen header={<AppBar title="Notifications" sub="How and when alerts reach you" />} padded={false} refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
+    <Screen header={<AppBar title="Notifications" sub="How and when alerts reach you" />} padded={false} onRefresh={() => q.refetch()}>
       {problem ? <Banner icon="alert">{problem}</Banner> : null}
       <Stack style={{ padding: 16 }}>
         {q.isPending ? <Loading /> : null}

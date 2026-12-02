@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { storeName, useStore } from '@/lib/stores';
 import { AppBar, Screen, Stack, Tabs } from '@/ui/components';
@@ -31,25 +31,19 @@ const KEYS: Record<TabKey, string[]> = { sales: ['sales'], profit: ['profit'], c
 
 export default function NumbersScreen() {
   const params = useLocalSearchParams<{ tab?: string }>();
-  const [tab, setTab] = useState<TabKey>(TABS.some((t) => t.key === params.tab) ? (params.tab as TabKey) : 'sales');
+  // the open tab lives in the route, so a link into an already open Numbers (Today → Operations) always switches it
+  const tab: TabKey = TABS.some((t) => t.key === params.tab) ? (params.tab as TabKey) : 'sales';
+  const setTab = (k: TabKey) => router.setParams({ tab: k });
   const [chosen, setChosen] = useState<PeriodKey>('month');
   const [store] = useStore();
   const qc = useQueryClient();
-  const [refreshing, setRefreshing] = useState(false);
 
   // a period a tab does not offer falls back to this month
   const periodKey = PERIODS[tab].includes(chosen) ? chosen : 'month';
   const period = periodOf(periodKey);
   const sub = `${storeName(store)} · ${tab === 'cash' ? 'today' : period.label}`;
 
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      await Promise.all(KEYS[tab].map((k) => qc.refetchQueries({ queryKey: [k], type: 'active' })));
-    } finally {
-      setRefreshing(false);
-    }
-  };
+  const refresh = () => Promise.all(KEYS[tab].map((k) => qc.refetchQueries({ queryKey: [k], type: 'active' })));
 
   const header = (
     <View>
@@ -59,7 +53,7 @@ export default function NumbersScreen() {
   );
 
   return (
-    <Screen header={header} padded={false} refreshing={refreshing} onRefresh={refresh}>
+    <Screen header={header} padded={false} onRefresh={refresh}>
       <StoreChips />
       {PERIODS[tab].length ? <View style={{ marginTop: -12 }}><PeriodChips keys={PERIODS[tab]} value={periodKey} onChange={setChosen} /></View> : null}
       <Stack style={{ paddingHorizontal: 16 }}>

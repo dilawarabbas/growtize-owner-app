@@ -48,7 +48,7 @@ export function Cash({ store }: Props) {
                   title="COD delivered, not yet paid out"
                   sub="expected by each courier's usual days"
                   right={<T v="sm" num b>{`+${rsShort(cod.data.total.forecast.thisWeek.amount)}`}</T>}
-                  label={`COD delivered, not yet paid out, expected this week: ${rs(cod.data.total.forecast.thisWeek.amount)} from ${count(cod.data.total.forecast.thisWeek.orders)} orders`}
+                  label={`COD delivered, not yet paid out, expected this week: ${rs(cod.data.total.forecast.thisWeek.amount)} from ${count(cod.data.total.forecast.thisWeek.orders)} ${cod.data.total.forecast.thisWeek.orders === 1 ? 'order' : 'orders'}`}
                 />
               ) : cod.isError ? (
                 <T v="xs" muted>COD collection could not be read.</T>
