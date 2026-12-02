@@ -48,13 +48,27 @@ export async function registerForPush(): Promise<PushResult> {
   return 'registered';
 }
 
+/** The token on its way to Growtize: the same token asked again meanwhile joins this send instead of posting twice. */
+let sending: { token: string; done: Promise<void> } | null = null;
+
+/** Sends this token to Growtize unless it is already on its way or was already sent for this session. */
+function sendTokenValue(token: string, force = false): Promise<void> {
+  if (sending?.token === token) return sending.done;
+  const done: Promise<void> = (async () => {
+    if (!force && (await SecureStore.getItemAsync(K_TOKEN)) === token) return;
+    await postPushToken(token, 'fcm');
+    await SecureStore.setItemAsync(K_TOKEN, token);
+  })().finally(() => {
+    if (sending?.done === done) sending = null;
+  });
+  sending = { token, done };
+  return done;
+}
+
 /** Sends the current FCM device token to Growtize unless this exact token was already sent for this session. */
 async function sendToken(force = false) {
   const { data } = await Notifications.getDevicePushTokenAsync();
-  const token = String(data);
-  if (!force && (await SecureStore.getItemAsync(K_TOKEN)) === token) return;
-  await postPushToken(token, 'fcm');
-  await SecureStore.setItemAsync(K_TOKEN, token);
+  await sendTokenValue(String(data), force);
 }
 
 /**
@@ -84,11 +98,15 @@ export async function registerPushForNewSession(): Promise<void> {
   await ensurePushRegistered();
 }
 
-/** Keeps Growtize up to date when FCM rotates the token. Returns the unsubscribe function. */
+/**
+ * Keeps Growtize up to date when FCM rotates the token. Returns the unsubscribe function. The event carries the token:
+ * it is never fetched again here, because expo-notifications fires this event on every getDevicePushTokenAsync() call
+ * (fetching it here looped: 1,684 posts a minute, 2 Dec 2026). A token already sent is not sent again.
+ */
 export function watchPushToken(): () => void {
   if (DEMO) return () => undefined;
-  const sub = Notifications.addPushTokenListener(() => {
-    sendToken(true).catch(() => undefined);
+  const sub = Notifications.addPushTokenListener((t) => {
+    sendTokenValue(String(t.data)).catch(() => undefined);
   });
   return () => sub.remove();
 }

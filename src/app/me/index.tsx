@@ -44,7 +44,7 @@ export default function Me() {
     ]);
 
   return (
-    <Screen header={<AppBar title="Me" />} refreshing={devs.isRefetching} onRefresh={() => void Promise.all([devs.refetch(), rules.refetch(), notif.refetch(), targets.refetch()])}>
+    <Screen header={<AppBar title="Me" />} onRefresh={() => Promise.all([devs.refetch(), rules.refetch(), notif.refetch(), targets.refetch()])}>
       <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
         <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
           <Icon name="user" size={28} color={colors.accentDark} />

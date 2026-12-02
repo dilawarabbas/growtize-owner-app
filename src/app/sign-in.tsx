@@ -46,7 +46,10 @@ export default function SignIn() {
         <Field
           label="Username"
           value={username}
-          onChangeText={setUsername}
+          onChangeText={(s) => {
+            setUsername(s);
+            setError(null);
+          }}
           autoCapitalize="none"
           autoCorrect={false}
           autoComplete="username"
@@ -61,7 +64,10 @@ export default function SignIn() {
           ref={pwRef}
           label="Password"
           value={password}
-          onChangeText={setPassword}
+          onChangeText={(s) => {
+            setPassword(s);
+            setError(null);
+          }}
           secureTextEntry={!show}
           autoCapitalize="none"
           autoCorrect={false}

@@ -66,7 +66,7 @@ export default function TargetsScreen() {
   const days = daysInMonth(month);
 
   return (
-    <Screen header={<AppBar title="Monthly targets" sub="Today shows your pace against these" />} padded={false} refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
+    <Screen header={<AppBar title="Monthly targets" sub="Today shows your pace against these" />} padded={false} onRefresh={() => q.refetch()}>
       <ChipRow>
         {months.map((m) => (
           <Chip key={m} label={monthName(m)} on={m === month} onPress={() => {

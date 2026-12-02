@@ -57,7 +57,7 @@ export default function DevicesScreen() {
   const lockMinutes = Math.round(LOCK_AFTER_MS / 60000);
 
   return (
-    <Screen header={<AppBar title="Devices and security" />} refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
+    <Screen header={<AppBar title="Devices and security" />} onRefresh={() => q.refetch()}>
       <SectionLabel>Signed in</SectionLabel>
       {q.isPending ? <Loading /> : null}
       {q.isError && !q.data ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : null}

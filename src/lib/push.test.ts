@@ -1,7 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import { postPushToken, markAlertsRead } from '@/api/settings';
-import { CHANNELS, alertHref, ensurePushRegistered, forgetPushToken, pushLink, registerForPush, registerPushForNewSession } from './push';
+import { CHANNELS, alertHref, ensurePushRegistered, forgetPushToken, pushLink, registerForPush, registerPushForNewSession, watchPushToken } from './push';
 
 jest.mock('@/config', () => ({ DEMO: false }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
@@ -31,6 +31,8 @@ describe('push', () => {
   beforeEach(async () => {
     await forgetPushToken();
     jest.clearAllMocks();
+    N.addPushTokenListener.mockImplementation((() => ({ remove: jest.fn() })) as never);
+    N.getDevicePushTokenAsync.mockImplementation((async () => ({ type: 'android', data: 'fcm-device-token-0123456789' })) as never);
   });
 
   it('creates exactly the two channels Growtize sends to: alerts_red (high) and alerts (default)', async () => {
@@ -48,6 +50,46 @@ describe('push', () => {
     await ensurePushRegistered();
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith('fcm-device-token-0123456789', 'fcm');
+  });
+
+  it('does not loop: getting the token fires the token listener (as expo-notifications does), and the token is sent once', async () => {
+    // expo-notifications emits a push-token event on every getDevicePushTokenAsync() call (2 Dec 2026: 1,684 posts a
+    // minute from the Pixel when the listener fetched the token again)
+    const listeners: ((t: { type: string; data: string }) => void)[] = [];
+    N.addPushTokenListener.mockImplementation(((l: (t: { type: string; data: string }) => void) => {
+      listeners.push(l);
+      return { remove: jest.fn() };
+    }) as never);
+    N.getDevicePushTokenAsync.mockImplementation((async () => {
+      const t = { type: 'android', data: 'fcm-device-token-0123456789' };
+      listeners.forEach((l) => l(t));
+      return t;
+    }) as never);
+    const stop = watchPushToken();
+    await ensurePushRegistered();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(N.getDevicePushTokenAsync.mock.calls.length).toBeLessThanOrEqual(1);
+    stop();
+  });
+
+  it('sends a rotated token from the listener once, without fetching it again', async () => {
+    const listeners: ((t: { type: string; data: string }) => void)[] = [];
+    N.addPushTokenListener.mockImplementation(((l: (t: { type: string; data: string }) => void) => {
+      listeners.push(l);
+      return { remove: jest.fn() };
+    }) as never);
+    const stop = watchPushToken();
+    await ensurePushRegistered();
+    post.mockClear();
+    N.getDevicePushTokenAsync.mockClear();
+    listeners.forEach((l) => l({ type: 'android', data: 'fcm-rotated-token-9876543210' }));
+    listeners.forEach((l) => l({ type: 'android', data: 'fcm-rotated-token-9876543210' }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith('fcm-rotated-token-9876543210', 'fcm');
+    expect(N.getDevicePushTokenAsync).not.toHaveBeenCalled();
+    stop();
   });
 
   it('never asks for permission at start, and sends nothing when notifications are not allowed', async () => {

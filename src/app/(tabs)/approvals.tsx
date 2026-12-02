@@ -192,11 +192,10 @@ export default function ApprovalsScreen() {
     <Screen
       header={header}
       padded={false}
-      refreshing={q.isRefetching && !q.isFetchingNextPage}
       onRefresh={() => {
         setDecided({});
         setProblem(null);
-        void q.refetch();
+        return q.refetch();
       }}
     >
       <ChipRow>

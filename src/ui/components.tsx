@@ -1,5 +1,5 @@
-import { type ReactNode } from 'react';
-import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View, type ViewStyle } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Keyboard, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, type IconName } from './Icon';
@@ -9,22 +9,39 @@ import { colors, fonts, radius, space, tone as tones, TOUCH, type Tone } from '.
 /* ---------- layout ---------- */
 
 /** A scrolling screen with the app's background, pull-to-refresh and room for the bottom bar. */
-export function Screen({ children, header, refreshing, onRefresh, footer, padded = true, white }: {
+/**
+ * Pull to refresh: the spinner shows only while a pull the person made is reloading (the promise `reload` returns), not
+ * during the background reloads queries make by themselves (Today's every minute, on focus, after a decision).
+ */
+export function usePullRefresh(reload: () => Promise<unknown>) {
+  const [pulled, setPulled] = useState(false);
+  const onRefresh = () => {
+    setPulled(true);
+    void reload().finally(() => setPulled(false));
+  };
+  return { refreshing: pulled, onRefresh };
+}
+
+const noReload = () => Promise.resolve();
+
+export function Screen({ children, header, onRefresh, footer, padded = true, white }: {
   children: ReactNode;
   header?: ReactNode;
-  refreshing?: boolean;
-  onRefresh?: () => void;
+  /** reloads the screen; the spinner shows until the promise settles */
+  onRefresh?: () => Promise<unknown>;
   footer?: ReactNode;
   padded?: boolean;
   white?: boolean;
 }) {
   const insets = useSafeAreaInsets();
+  // the RefreshControl itself must be the element given to the ScrollView: on Android it is cloned to wrap the content
+  const pull = usePullRefresh(onRefresh ?? noReload);
   return (
     <View style={[styles.fill, { backgroundColor: white ? colors.surface : colors.bg, paddingTop: insets.top }]}>
       {header}
       <ScrollView
         contentContainerStyle={[padded && styles.pad, { paddingBottom: 24 }]}
-        refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} colors={[colors.accent]} /> : undefined}
+        refreshControl={onRefresh ? <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} colors={[colors.accent]} /> : undefined}
         keyboardShouldPersistTaps="handled"
       >
         {children}
@@ -47,11 +64,18 @@ export function Row({ gap = space.sm, children, between, wrap, top, style }: { g
 }
 
 export function Grid({ cols, gap = 10, children }: { cols: 2 | 3; gap?: number; children: ReactNode[] }) {
+  // one row per `cols` children: percentage widths plus fixed gaps overflow narrow cards and wrap the last cell
+  const rows: ReactNode[][] = [];
+  for (let i = 0; i < children.length; i += cols) rows.push(children.slice(i, i + cols));
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap }}>
-      {children.map((c, i) => (
-        <View key={i} style={{ width: cols === 2 ? '48.5%' : '31.5%', flexGrow: 1 }}>
-          {c}
+    <View style={{ gap }}>
+      {rows.map((row, r) => (
+        <View key={r} style={{ flexDirection: 'row', gap }}>
+          {row.map((c, i) => (
+            <View key={i} style={{ flex: 1, minWidth: 0 }}>
+              {c}
+            </View>
+          ))}
         </View>
       ))}
     </View>
@@ -332,15 +356,35 @@ function errorText(error: unknown): { title: string; detail: string } {
 
 export function Sheet({ visible, onClose, children, label }: { visible: boolean; onClose: () => void; children: ReactNode; label: string }) {
   const insets = useSafeAreaInsets();
+  const kb = useKeyboardHeight();
+  const { height } = useWindowDimensions();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close" />
-      <View style={[styles.sheet, { paddingBottom: 28 + insets.bottom }]} accessibilityViewIsModal accessibilityLabel={label}>
+      <View style={[styles.sheet, { paddingBottom: kb ? kb + insets.bottom + 16 : 28 + insets.bottom, maxHeight: height - insets.top - 16 }]} accessibilityViewIsModal accessibilityLabel={label}>
         <View style={styles.handle} />
         {children}
       </View>
     </Modal>
   );
+}
+
+/**
+ * The on-screen keyboard's height (0 when hidden). A sheet is a full-screen edge-to-edge Modal that the window does not
+ * resize or pan for the keyboard, so the sheet lifts its own content above it. The height reported leaves out the
+ * navigation bar, which the sheet also reaches under (hence + insets.bottom).
+ */
+function useKeyboardHeight(): number {
+  const [h, setH] = useState(0);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', (e) => setH(e.endCoordinates.height));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setH(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return h;
 }
 
 export function Banner({ children, icon = 'offline', action }: { children: string; icon?: IconName; action?: ReactNode }) {

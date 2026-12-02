@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Crypto from 'expo-crypto';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
@@ -49,7 +49,7 @@ export default function PaymentScreen() {
   const sub = d ? [d.issuedOn ? `Paid by ${d.courier} ${ymdToDmy(d.issuedOn)}` : null, plural(d.parcels, 'parcel')].filter(Boolean).join(' · ') : undefined;
 
   return (
-    <Screen header={<AppBar title={title} sub={sub} />} refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
+    <Screen header={<AppBar title={title} sub={sub} />} onRefresh={() => q.refetch()}>
       {q.isPending && id > 0 ? <Loading /> : null}
       {q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : null}
       {!(id > 0) ? <Empty title="No such payment" icon="alert" /> : null}
@@ -295,8 +295,8 @@ function ReceiveSheet({ p, visible, onClose }: { p: CourierPaymentDetail; visibl
 
   return (
     <Sheet visible={visible} onClose={close} label="Mark payment received">
-      <KeyboardAvoidingView behavior="padding">
-        <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 600 }} contentContainerStyle={{ gap: 14, paddingBottom: 4 }}>
+      {/* the sheet lifts itself above the keyboard and caps its height; the form scrolls inside it */}
+        <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 600, flexShrink: 1 }} contentContainerStyle={{ gap: 14, paddingBottom: 4 }}>
           {done ? (
             <Done p={p} r={done} onClose={close} />
           ) : (
@@ -363,7 +363,6 @@ function ReceiveSheet({ p, visible, onClose }: { p: CourierPaymentDetail; visibl
             </>
           )}
         </ScrollView>
-      </KeyboardAvoidingView>
     </Sheet>
   );
 }

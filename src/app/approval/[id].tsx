@@ -50,11 +50,14 @@ export default function ApprovalDetailScreen() {
   const [rejecting, setRejecting] = useState(false);
   const [rejectError, setRejectError] = useState<string | null>(null);
   const [done, setDone] = useState<ApprovalDecision | null>(null);
+  // counted before the reload after a decision, which already leaves the decided card out
+  const [left, setLeft] = useState<number | null>(null);
 
   const approve = useMutation({
     mutationFn: (row: ApprovalRow) => approveRequest(row.id, row.version),
     onMutate: () => setProblem(null),
     onSuccess: (d) => {
+      setLeft(inboxLeft(qc));
       invalidateAfterDecision(qc);
       setDone(d);
     },
@@ -69,6 +72,7 @@ export default function ApprovalDetailScreen() {
     mutationFn: ({ row, note }: { row: ApprovalRow; note: string }) => rejectRequest(row.id, row.version, note),
     onMutate: () => setRejectError(null),
     onSuccess: (d) => {
+      setLeft(inboxLeft(qc));
       invalidateAfterDecision(qc);
       setRejecting(false);
       setDone(d);
@@ -85,13 +89,11 @@ export default function ApprovalDetailScreen() {
 
   const short = r ? ACTION_SHORT[r.action] : 'Approval';
   const ref = r ? approvalRef(r) : '';
-  const left = inboxLeft(qc);
 
   return (
     <Screen
       header={<AppBar title={r ? `${short}${ref ? ` · ${ref}` : ''}` : 'Approval'} sub={r ? `${r.store} · asked by ${r.requestedBy} ${ago(r.requestedAt)}` : undefined} />}
-      refreshing={q.isRefetching}
-      onRefresh={() => void q.refetch()}
+      onRefresh={() => q.refetch()}
     >
       {q.isPending ? <Loading /> : null}
       {q.isError ? <ErrorState error={q.error} onRetry={() => void q.refetch()} /> : null}
@@ -183,7 +185,7 @@ export default function ApprovalDetailScreen() {
   );
 }
 
-/** Cards still waiting, from the inbox already loaded (minus the one just decided); null when not known. */
+/** Cards still waiting, from the inbox loaded before the decision (minus the one decided); null when not known. */
 function inboxLeft(qc: ReturnType<typeof useQueryClient>): number | null {
   const first = qc.getQueryData<InfiniteData<Inbox>>(['inbox', 'all'])?.pages[0];
   return first ? Math.max(0, inboxWaiting(first) - 1) : null;

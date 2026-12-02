@@ -28,7 +28,7 @@ export default function TodayScreen() {
   );
 
   return (
-    <Screen header={header} padded={false} refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
+    <Screen header={header} padded={false} onRefresh={() => q.refetch()}>
       {q.isError && d ? <Banner action={<Button kind="text" title="Retry" onPress={() => q.refetch()} />}>{`No connection. Showing figures from ${new Date(d.asOf).toTimeString().slice(0, 5)}.`}</Banner> : null}
       <StoreChips />
       <Stack style={{ paddingHorizontal: 16 }}>
@@ -53,7 +53,7 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
           <T v="eyebrow">Sales today so far</T>
           <T v="kpiL" style={{ fontSize: 38, lineHeight: 42 }}>{rs(s.today.sales)}</T>
           <Row wrap>
-            <T v="sm" muted>{s.today.avgOrder === null ? `${count(s.today.orders)} orders` : `${count(s.today.orders)} orders · avg ${rs(s.today.avgOrder)}`}</T>
+            <T v="sm" muted>{`${count(s.today.orders)} ${s.today.orders === 1 ? 'order' : 'orders'}${s.today.avgOrder === null ? '' : ` · avg ${rs(s.today.avgOrder)}`}`}</T>
             <Pill tone={up ? 'ok' : 'bad'}>{`${change(toNumber(s.today.sales), toNumber(s.sameWeekdayLastWeek.sales))} vs same day last week`}</Pill>
           </Row>
         </Stack>
@@ -95,8 +95,8 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
         <Button title="Review" onPress={() => router.push('/(tabs)/approvals')} />
       </Card>
 
-      <Card>
-        <CardHead title="Operations now" />
+      <Card onPress={() => router.push({ pathname: '/(tabs)/numbers', params: { tab: 'operations' } })} label="Operations now. Details">
+        <CardHead title="Operations now" link="Details" />
         <Grid cols={3}>
           <Tile label="To verify" value={count(op.toVerify)} sub={`oldest ${hours(op.oldestHours.toVerify)}`} />
           <Tile label="To pack" value={count(op.toPack)} sub={`oldest ${hours(op.oldestHours.toPack)}`} kind={(op.oldestHours.toPack ?? 0) > 4 ? 'warn' : undefined} subTone={(op.oldestHours.toPack ?? 0) > 4 ? 'warn' : undefined} />

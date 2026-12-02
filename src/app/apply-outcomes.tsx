@@ -117,7 +117,7 @@ export default function ApplyOutcomesScreen() {
   ) : null;
 
   return (
-    <Screen header={<AppBar title="Apply outcomes" sub={sub} />} footer={bar} refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
+    <Screen header={<AppBar title="Apply outcomes" sub={sub} />} footer={bar} onRefresh={() => q.refetch()}>
       <T v="sm" muted>Nothing closes until you apply it. Delivered COD stays owed until the courier pays it.</T>
       {q.isPending ? <Loading /> : null}
       {q.isError && !q.data ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : null}

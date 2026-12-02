@@ -93,7 +93,7 @@ export default function AlertRulesScreen() {
   };
 
   return (
-    <Screen header={<AppBar title="Alert rules" sub="Tell me when…" />} padded={false} refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
+    <Screen header={<AppBar title="Alert rules" sub="Tell me when…" />} padded={false} onRefresh={() => q.refetch()}>
       {problem ? <Banner icon="alert">{problem}</Banner> : null}
       <Stack style={{ padding: 16 }}>
         {q.isPending ? <Loading /> : null}

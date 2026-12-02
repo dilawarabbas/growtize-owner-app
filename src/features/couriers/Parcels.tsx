@@ -6,7 +6,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-qu
 import { getOwnerCouriers, getParcels, PARCEL_PAGE, type Parcel, type ParcelFilters, type ParcelStatus } from '@/api/couriers';
 import { count, date, rs } from '@/lib/format';
 import { STORES, storeName, useStore, type StoreId } from '@/lib/stores';
-import { Button, Card, Chip, ChipRow, Empty, ErrorState, Loading, Pill, Row, Sheet, Stack } from '@/ui/components';
+import { Button, Card, Chip, ChipRow, Empty, ErrorState, Loading, Pill, Row, Sheet, Stack, usePullRefresh } from '@/ui/components';
 import { T } from '@/ui/Text';
 import { colors } from '@/ui/theme';
 import { periodRange } from './Overview';
@@ -56,6 +56,7 @@ export function Parcels({ header, preset }: { header: (sub: string) => ReactNode
     },
     placeholderData: keepPreviousData,
   });
+  const pull = usePullRefresh(() => list.refetch());
   // the courier filter's accounts come with /owner/couriers (the Overview's default answer, so usually from the cache)
   const accounts = useQuery({ queryKey: ['couriers', store, '30d'], queryFn: () => getOwnerCouriers({ ...periodRange('30d'), store }), select: (d) => d.courierAccounts, staleTime: 300_000 });
 
@@ -119,7 +120,7 @@ export function Parcels({ header, preset }: { header: (sub: string) => ReactNode
         onEndReachedThreshold={0.5}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        refreshControl={<RefreshControl refreshing={list.isRefetching && !list.isFetchingNextPage} onRefresh={() => void list.refetch()} colors={[colors.accent]} />}
+        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} colors={[colors.accent]} />}
       />
 
       <Sheet visible={sheet === 'courier'} onClose={() => setSheet(null)} label="Filter by courier">
