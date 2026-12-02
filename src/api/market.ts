@@ -1,4 +1,5 @@
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
+import { toNumber } from '@/lib/format';
 import { api } from './client';
 import { demoApply, demoBatch, demoCheck, demoDecide, demoFromPrices, demoMarket, demoMarketSize, demoSites } from './demo/market';
 
@@ -62,6 +63,10 @@ export type CompetitorRow = {
     beatCheapest: string | null;
   };
 };
+
+/** Growtize's suggested price is under our own floor (it follows the market): the screens warn before it is used. */
+export const suggestedBelowFloor = (a: { suggested: string | null; floor: string | null }) =>
+  a.suggested !== null && a.floor !== null && toNumber(a.suggested) < toNumber(a.floor);
 
 export type FlagCounts = Record<CompetitorFlag | 'no_comparable', number>;
 
