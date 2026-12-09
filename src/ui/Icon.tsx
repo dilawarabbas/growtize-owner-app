@@ -84,6 +84,44 @@ const shapes = {
       <Path d="M11 18h2" />
     </>
   ),
+  up: <Path d="M12 19V5M6 11l6-6 6 6" />,
+  down: <Path d="M12 5v14M6 13l6 6 6-6" />,
+  receipt: <Path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6" />,
+  card: (
+    <>
+      <Rect x={2} y={5} width={20} height={14} rx={2} />
+      <Path d="M2 10h20M6 15h4" />
+    </>
+  ),
+  dots: <Path d="M5 12h.01M12 12h.01M19 12h.01" />,
+  inbox: <Path d="M22 12h-6l-2 3h-4l-2-3H2M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z" />,
+  cash: (
+    <>
+      <Rect x={2} y={6} width={20} height={12} rx={2} />
+      <Circle cx={12} cy={12} r={2.5} />
+      <Path d="M6 12h.01M18 12h.01" />
+    </>
+  ),
+  calendar: (
+    <>
+      <Rect x={3} y={5} width={18} height={16} rx={2} />
+      <Path d="M3 10h18M8 3v4M16 3v4" />
+    </>
+  ),
+  refresh: <Path d="M21 12a9 9 0 0 1-15.5 6.3L3 16M3 12a9 9 0 0 1 15.5-6.3L21 8M21 3v5h-5M3 21v-5h5" />,
+  bank: <Path d="M3 10 12 4l9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 21h18" />,
+  wallet: (
+    <>
+      <Path d="M20 7H5a2 2 0 0 1 0-4h13v4M3 5v14a2 2 0 0 0 2 2h15V7" />
+      <Path d="M16 14h.01" />
+    </>
+  ),
+  camera: (
+    <>
+      <Path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+      <Circle cx={12} cy={13} r={3.5} />
+    </>
+  ),
   fingerprint: (
     <>
       <Path d="M12 11v3a8 8 0 0 1-1 4" />

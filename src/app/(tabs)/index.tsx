@@ -9,6 +9,8 @@ import { Legend, PairBars } from '@/ui/charts';
 import { StoreChips } from '@/ui/StoreChips';
 import { T } from '@/ui/Text';
 import { colors } from '@/ui/theme';
+import { MONEY_ON } from '@/api/money';
+import { CashPositionCard, MoneyTodoCard, QuickActions } from '@/features/money/TodayMoney';
 
 export default function TodayScreen() {
   const [store] = useStore();
@@ -48,6 +50,7 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
   const op = d.operations;
   return (
     <>
+      <QuickActions approvals={d.approvals.count} courierPayments={d.courierPayments?.count ?? 0} />
       <Card style={{ gap: 14 }}>
         <Stack gap={2}>
           <T v="eyebrow">Sales today so far</T>
@@ -95,6 +98,8 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
         <Button title="Review" onPress={() => router.push('/(tabs)/approvals')} />
       </Card>
 
+      <MoneyTodoCard />
+
       <Card onPress={() => router.push({ pathname: '/(tabs)/numbers', params: { tab: 'operations' } })} label="Operations now. Details">
         <CardHead title="Operations now" link="Details" />
         <Grid cols={3}>
@@ -140,8 +145,9 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
         </Row>
       </Card>
 
-      {/* null when Growtize cannot work out the cash forecast */}
-      {d.cash ? (
+      <CashPositionCard />
+      {/* null when Growtize cannot work out the cash forecast; replaced by Cash position while Money is on */}
+      {d.cash && !MONEY_ON ? (
         <Card onPress={() => router.push({ pathname: '/(tabs)/numbers', params: { tab: 'cash' } })} label="Cash">
           <CardHead title="Cash" link="Numbers" />
           <Row between>
