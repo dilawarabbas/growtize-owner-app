@@ -26,6 +26,12 @@ request is growtize-node `docs/prompts/GROWTIZE-PULSE-APIS.md`. Status as of 29-
 | Numbers | `/reports/sales`, `/reports/sales/products`, `/reports/order-intel/*`, `/reports/ops-intel/staff\|couriers`, `/reports/retention`, `/reports/realised-profit` (+ `/orders`), `/finance-reports/profit-and-loss\|cash-forecast\|cod-ageing`, `/stock/running-low` | Existing |
 | Courier tracking | `/courier-tracking/analytics\|summary\|status`, `POST /courier-tracking/check`, `/settings/courier-choice/learning` | Existing |
 | Competitor pricing | `/reports/competitor-pricing`, `/sites`, `POST /matches/:id`, `POST /check` | Existing |
+| Money (cash position, owner loans, expenses, salary advances, money to-do, money issues, month close, dues, cash count) | None yet: Growtize's Money routes are portal-only and the contract has no Money section (requested 09-12-2026) | **Demo only** |
 
 Push notifications: Growtize sends through FCM HTTP v1 with the service account named by `GZ_FCM_CREDENTIALS_FILE` on the
 server (never in this repo); only FCM tokens get pushes. `GET /health` shows the push state.
+
+**Money (demo only).** The Money screens (`src/app/money/`) run on the design's sample data in demo mode. In a real
+build they are hidden from Today, and `src/api/money.ts` refuses every call with `NOT_YET` without calling Growtize,
+so no guessed route is ever hit. The types there are the app's own placeholders; they are replaced by Growtize's
+contract section once the routes are open to the phone.
