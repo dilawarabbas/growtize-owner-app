@@ -1,23 +1,23 @@
 import { useState, type ReactNode } from 'react';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { getCashPosition, getMoneyTodo, MONEY_ON } from '@/api/money';
-import { dayLine, rsShort } from '@/lib/format';
+import { getCash, getMoneyTodo } from '@/api/money';
+import { date, dayLine, rsShort, toNumber } from '@/lib/format';
 import { Button, Card, CardHead, Pill, Row, Sheet, Stack } from '@/ui/components';
 import { T } from '@/ui/Text';
 import { colors } from '@/ui/theme';
+import { countDue, todoCount } from './logic';
 import { ActionTile, TileRow } from './ui';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const monthWord = (ym: string) => MONTHS[Number(ym.slice(5, 7)) - 1] ?? ym;
 
-/** Today's quick actions (and the More sheet with every owner action). Money only shows once Growtize opens it. */
+/** Today's quick actions, and the More sheet with every owner action. */
 export function QuickActions({ approvals, courierPayments }: { approvals: number; courierPayments: number }) {
   const [more, setMore] = useState(false);
-  const todo = useQuery({ queryKey: ['money', 'todo'], queryFn: getMoneyTodo, enabled: MONEY_ON });
-  if (!MONEY_ON) return null;
-  const dues = todo.data?.dues.count;
-  const issues = todo.data?.issues.you;
+  const todo = useQuery({ queryKey: ['money', 'todo'], queryFn: getMoneyTodo });
+  const dues = todo.data ? todo.data.dues.overdue + todo.data.dues.thisWeek || undefined : undefined;
+  const issues = todo.data?.issues.me || undefined;
   const go = (href: Parameters<typeof router.push>[0]) => () => {
     setMore(false);
     router.push(href);
@@ -48,6 +48,7 @@ export function QuickActions({ approvals, courierPayments }: { approvals: number
             <ActionTile key="e" icon="user" tone="blue" label="Salary advance" onPress={go('/money/advances')} />,
             <ActionTile key="f" icon="inbox" tone="green" label="Money received" onPress={go({ pathname: '/money/dues', params: { tab: 'receive' } })} />,
             <ActionTile key="g" icon="cash" tone="grey" label="Count the cash" onPress={go('/money/count')} />,
+            <ActionTile key="h" icon="wallet" tone="green" label="Cash position" onPress={go('/money/cash')} />,
           ]}
         </Group>
         <Group title="Approve and confirm">
@@ -55,7 +56,7 @@ export function QuickActions({ approvals, courierPayments }: { approvals: number
             <ActionTile key="a" icon="check" tone="green" label="Approvals" badge={approvals || undefined} onPress={go('/(tabs)/approvals')} />,
             <ActionTile key="b" icon="truck" tone="blue" label="Courier payment" badge={courierPayments || undefined} onPress={go({ pathname: '/(tabs)/couriers', params: { tab: 'payments' } })} />,
             <ActionTile key="c" icon="alert" tone="red" label="Money issues" badge={issues} onPress={go('/money/issues')} />,
-            <ActionTile key="d" icon="calendar" tone="amber" label="Close the month" onPress={go('/money/close')} />,
+            <ActionTile key="d" icon="calendar" tone="amber" label="Close the month" onPress={go(todo.data?.monthClose ? { pathname: '/money/close', params: { month: todo.data.monthClose.month } } : '/money/close')} />,
           ]}
         </Group>
         <Group title="Business">
@@ -63,6 +64,7 @@ export function QuickActions({ approvals, courierPayments }: { approvals: number
             <ActionTile key="a" icon="tag" tone="green" label="Price change" onPress={go('/price-draft')} />,
             <ActionTile key="b" icon="refresh" tone="blue" label="Ask the couriers" onPress={go('/(tabs)/couriers')} />,
             <ActionTile key="c" icon="target" tone="grey" label="Monthly targets" onPress={go('/me/targets')} />,
+            <ActionTile key="d" icon="receipt" tone="amber" label="Expenses" onPress={go('/money/expenses')} />,
           ]}
         </Group>
       </Sheet>
@@ -79,36 +81,68 @@ function Group({ title, children }: { title: string; children: ReactNode[] }) {
   );
 }
 
-/** Today's Money to-do card. */
+/** Today's Money to-do card (hidden when nothing needs the owner). */
 export function MoneyTodoCard() {
-  const todo = useQuery({ queryKey: ['money', 'todo'], queryFn: getMoneyTodo, enabled: MONEY_ON });
+  const todo = useQuery({ queryKey: ['money', 'todo'], queryFn: getMoneyTodo });
   const t = todo.data;
-  if (!MONEY_ON || !t) return null;
+  if (!t) return null;
+  const n = todoCount(t);
+  if (!n) return null;
+  const due = t.dues.overdue + t.dues.thisWeek;
+  const counts = t.cashCounts.filter(countDue).length;
+  const parts = [
+    t.issues.me ? `${t.issues.me} ${t.issues.me === 1 ? 'issue' : 'issues'}` : null,
+    t.monthClose ? `close ${monthWord(t.monthClose.month)}` : null,
+    due ? `${rsShort(toNumber(t.dues.overdueAmount) + toNumber(t.dues.thisWeekAmount))} due` : null,
+    counts ? `${counts} cash ${counts === 1 ? 'count' : 'counts'}` : null,
+  ].filter(Boolean);
   return (
-    <Card kind="amber" onPress={() => router.push('/money/todo')} label={`Money to-do, ${t.count} things`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+    <Card kind="amber" onPress={() => router.push('/money/todo')} label={`Money to-do, ${n} things`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       <Stack gap={2} style={{ flex: 1 }}>
         <T v="eyebrow" color="#6E4300">Money to-do</T>
-        <T v="kpi">{`${t.count} ${t.count === 1 ? 'thing' : 'things'}`}</T>
-        <T v="sm" color={colors.fg2}>{`${t.issues.you} ${t.issues.you === 1 ? 'issue' : 'issues'} · close ${monthWord(t.close.month)} · ${rsShort(t.dues.total)} due this week`}</T>
+        <T v="kpi">{`${n} ${n === 1 ? 'thing' : 'things'}`}</T>
+        <T v="sm" color={colors.fg2}>{parts.join(' · ')}</T>
       </Stack>
       <Button title="Open" onPress={() => router.push('/money/todo')} />
     </Card>
   );
 }
 
-/** Today's Cash position card (in place of the forecast card while Money is on). */
-export function CashPositionCard() {
-  const cash = useQuery({ queryKey: ['money', 'cash'], queryFn: getCashPosition, enabled: MONEY_ON });
+/** Today's forecast from the Today screen: the first short day and the bills due this week. */
+type Forecast = { total: string; firstShortDay: string | null; billsDueThisWeek: string } | null | undefined;
+
+/**
+ * Today's Cash position card: cash, bank and the LogiPay wallet from Money, with Today's 30-day forecast. While the
+ * Money answer is not in (or refused), the forecast card alone, as before.
+ */
+export function CashPositionCard({ forecast }: { forecast: Forecast }) {
+  const cash = useQuery({ queryKey: ['money', 'cash'], queryFn: () => getCash() });
   const c = cash.data;
-  if (!MONEY_ON || !c) return null;
+  const short = forecast?.firstShortDay;
+  const pill = forecast ? <Pill tone={short ? 'bad' : 'ok'}>{short ? `Short on ${date(`${short}T12:00:00Z`)}` : 'No shortfall in 30 days'}</Pill> : null;
+  if (!c) {
+    if (!forecast) return null;
+    return (
+      <Card onPress={() => router.push({ pathname: '/(tabs)/numbers', params: { tab: 'cash' } })} label="Cash">
+        <CardHead title="Cash" link="Numbers" />
+        <Row between>
+          <T v="kpi">{rsShort(forecast.total)}</T>
+          {pill}
+        </Row>
+        <T v="sm" muted>{`In cash and bank · bills due this week ${rsShort(forecast.billsDueThisWeek)}`}</T>
+      </Card>
+    );
+  }
+  const wallet = toNumber(c.wallet?.walletBalance);
+  const parts = [`Cash and bank ${rsShort(c.totals.closing)}`, c.wallet ? `LogiPay wallet ${rsShort(wallet)}` : null, forecast ? `bills due this week ${rsShort(forecast.billsDueThisWeek)}` : null].filter(Boolean);
   return (
     <Card onPress={() => router.push('/money/cash')} label="Cash position. Details">
       <CardHead title="Cash position" link="Details" />
       <Row between>
-        <T v="kpi">{rsShort(c.total)}</T>
-        <Pill tone={c.firstShortDay ? 'bad' : 'ok'}>{c.firstShortDay ? 'Short within 30 days' : 'No shortfall in 30 days'}</Pill>
+        <T v="kpi">{rsShort(toNumber(c.totals.closing) + wallet)}</T>
+        {pill}
       </Row>
-      <T v="sm" muted>{`Cash and bank ${rsShort(c.cashAndBank)} · LogiPay wallet ${rsShort(c.wallet.available)} · due this week ${rsShort(c.dueThisWeek)}`}</T>
+      <T v="sm" muted>{parts.join(' · ')}</T>
     </Card>
   );
 }

@@ -1,15 +1,14 @@
-import { Image, View } from 'react-native';
+import { Image, Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { getToday } from '@/api/owner';
 import { useStore } from '@/lib/stores';
-import { change, count, date, dayLine, hours, pct, rs, rsShort, toNumber } from '@/lib/format';
+import { change, count, dayLine, hours, pct, rs, rsShort, toNumber } from '@/lib/format';
 import { Banner, Bar, Button, Card, CardHead, Divider, ErrorState, Grid, IconButton, Loading, MeButton, Pill, Row, Screen, Stack, Tile } from '@/ui/components';
 import { Legend, PairBars } from '@/ui/charts';
 import { StoreChips } from '@/ui/StoreChips';
 import { T } from '@/ui/Text';
 import { colors } from '@/ui/theme';
-import { MONEY_ON } from '@/api/money';
 import { CashPositionCard, MoneyTodoCard, QuickActions } from '@/features/money/TodayMoney';
 
 export default function TodayScreen() {
@@ -72,21 +71,27 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
             <Legend items={[{ label: 'Today', color: colors.accent }, { label: 'Last week', color: colors.chartPrev }]} />
           </Row>
         </Stack>
-        {target ? (
-          <>
-            <Divider />
-            <Stack gap={8}>
-              <Row between>
-                <T v="sm">Month to date <T v="sm" b num>{rsShort(s.month.sales)}</T></T>
-                <T v="sm" muted num>{`target ${rsShort(target)}`}</T>
-              </Row>
+        <Divider />
+        <Stack gap={8}>
+          <Row between>
+            <T v="sm">Month to date <T v="sm" b num>{rsShort(s.month.sales)}</T></T>
+            {target ? (
+              <T v="sm" muted num>{`target ${rsShort(target)}`}</T>
+            ) : (
+              <Pressable accessibilityRole="link" onPress={() => router.push('/me/targets')} hitSlop={8}>
+                <T v="sm" b color={colors.accentDark}>Set a target</T>
+              </Pressable>
+            )}
+          </Row>
+          {target ? (
+            <>
               <Bar value={toNumber(s.month.sales) / target} marker={toNumber(s.month.paceTarget) / target} />
               <T v="xs" b tone={behind > 0 ? 'warn' : 'ok'}>
                 {behind > 0 ? `${rsShort(behind)} behind pace · ${rsShort(s.month.neededPerDay)} needed a day` : 'On pace for the target'}
               </T>
-            </Stack>
-          </>
-        ) : null}
+            </>
+          ) : null}
+        </Stack>
       </Card>
 
       <Card kind="mint" onPress={() => router.push('/(tabs)/approvals')} label={`${d.approvals.count} approvals waiting`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -145,18 +150,8 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
         </Row>
       </Card>
 
-      <CashPositionCard />
-      {/* null when Growtize cannot work out the cash forecast; replaced by Cash position while Money is on */}
-      {d.cash && !MONEY_ON ? (
-        <Card onPress={() => router.push({ pathname: '/(tabs)/numbers', params: { tab: 'cash' } })} label="Cash">
-          <CardHead title="Cash" link="Numbers" />
-          <Row between>
-            <T v="kpi">{rsShort(d.cash.total)}</T>
-            <Pill tone={d.cash.firstShortDay ? 'bad' : 'ok'}>{d.cash.firstShortDay ? `Short on ${date(`${d.cash.firstShortDay}T12:00:00Z`)}` : 'No shortfall in 30 days'}</Pill>
-          </Row>
-          <T v="sm" muted>{`In cash and bank · bills due this week ${rsShort(d.cash.billsDueThisWeek)}`}</T>
-        </Card>
-      ) : null}
+      {/* d.cash: Today's 30-day forecast, null when Growtize cannot work it out */}
+      <CashPositionCard forecast={d.cash} />
     </>
   );
 }

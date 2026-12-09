@@ -1,189 +1,336 @@
-import { DEMO } from '@/config';
-import { ApiError, api } from './client';
+import { api } from './client';
 import * as demo from './demo/money';
 
 /**
- * Money: cash position, owner loans, expenses, salary advances, the money to-do, money issues, closing a month, dues
- * and counting the cash (design canvas rows 9–10).
+ * Money: cash and the LogiPay wallet, owner loans, expenses, salary advances, the money to-do, money issues, closing a
+ * month, dues and counting the cash (design canvas rows 9–10).
  *
- * NOT IN GROWTIZE'S CONTRACT YET. Growtize's Money routes are portal-only (no phone sign-in) and the Pulse contract
- * (GROWTIZE-PULSE-API.md) has no Money section; the request for one is with Growtize. Until it lands, these calls
- * answer from the design's sample data in demo mode and, in a real build, refuse without calling Growtize: the shapes
- * below are the app's own and will be replaced by the contract's. Money is decimal text and days are YYYY-MM-DD, as
- * everywhere in Growtize.
+ * Growtize's contract §8 (growtize-node docs/contracts/GROWTIZE-PULSE-API.md, built 09-12-2026, commit 41f5de08):
+ * /owner/money/*, owner only, bearer allowed. The types copy the code at that commit (packages/db/src/owner/money.ts and
+ * the portal services in packages/db/src/money/*), which differs from §8's prose in a few places (named beside each).
+ *
+ * Money is decimal text with two decimals ("1500.00", "-20.50"); days are YYYY-MM-DD and months YYYY-MM (Pakistan);
+ * timestamps are ISO UTC. Calls marked **F** need the fingerprint (the client asks for it on 403 FINGERPRINT_NEEDED);
+ * calls marked **key** take one key per tap (8–64 characters), so a retry gets the first answer.
  */
 
-/** The Money screens show only in demo mode until Growtize opens the routes to the app. */
-export const MONEY_ON = DEMO;
+const P = '/owner/money';
 
-function notYet(): never {
-  throw new ApiError(404, 'NOT_YET', 'Money is not open to the app yet. It will show here once Growtize adds it.');
-}
-
-/** Every call goes through here: the demo answer in demo mode, never a guessed Growtize route otherwise. */
-async function read<T>(name: string, answer: () => T): Promise<T> {
-  if (!DEMO) notYet();
-  return api.get<T>(`/demo/money/${name}`, { demo: answer });
-}
-async function write<T>(name: string, body: unknown, answer: () => T): Promise<T> {
-  if (!DEMO) notYet();
-  return api.post<T>(`/demo/money/${name}`, body, { demo: answer });
-}
-
-/* ------------------------------------------------------------------ shared */
-
-export type AccountKind = 'bank' | 'wallet' | 'cash';
-/** A cash or bank account money can be paid from or into, with its balance now. */
-export type MoneyAccount = { id: number; name: string; kind: AccountKind; balance: string };
-
-/** Every money action carries a key (8–64 characters), one per tap, so a retry gets the first answer. */
+export type IdName = { id: number; name: string };
+/** One per tap: a retry with the same key answers the first answer. */
 type Keyed = { key: string };
+/** Answer, ask, dismiss, close and reopen answer only the new version (§8 says "the issue" / "the month"). */
+export type VersionAnswer = { version: number };
 
-/* ------------------------------------------------------------------ cash position */
+/* ------------------------------------------------------------------ 8.1 cash and the LogiPay wallet */
 
-export type CashAccountToday = MoneyAccount & {
-  /** "opened Rs 1,792,000" or a cash count line */
-  sub: string;
-  in: string;
-  out: string;
+/** packages/db/src/money/cash.ts CashRow: one pay-from account on the day. */
+export type CashRow = { accountId: number; name: string; opening: string; in: string; out: string; closing: string; entries: number };
+
+/** `difference` = wallet − books. */
+export type CashWallet = {
+  accountId: number | null;
+  account: string | null;
+  walletBalance: string | null;
+  booksBalance: string | null;
+  difference: string | null;
+  at: string | null;
 };
 
-export type CashPosition = {
-  asOf: string;
-  total: string;
-  cashAndBank: string;
-  accounts: CashAccountToday[];
-  wallet: {
-    name: string;
-    readAt: string;
-    available: string;
-    toSettle: { amount: string; parcels: number };
-    processing: { amount: string; parcels: number };
-    toCome: { amount: string; parcels: number };
-    /** what the books say the wallet holds; a difference is a money issue */
-    books: string;
-    issue: string | null;
-    lastSevenDays: { settled: string; paidOut: string; paidOutTo: string; charges: string; tax: string };
-  };
-  dueThisWeek: string;
-  /** null with no short day in the next 30 days */
-  firstShortDay: string | null;
+/** `wallet` is null when LogiPay is not connected. */
+export type Cash = {
+  date: string;
+  rows: CashRow[];
+  totals: { opening: string; in: string; out: string; closing: string; entries: number };
+  wallet: CashWallet | null;
 };
 
-export const getCashPosition = () => read<CashPosition>('cash-position', demo.cashPosition);
-export const getAccounts = () => read<MoneyAccount[]>('accounts', demo.accounts);
+/** `date` defaults to today; a day still to come is refused (409). */
+export const getCash = (date?: string) => api.get<Cash>(`${P}/cash`, { query: { date }, demo: () => demo.cash() });
 
-/* ------------------------------------------------------------------ owner loans */
+/* ------------------------------------------------------------------ 8.2 owner loans */
 
 export type LoanKind = 'lent' | 'repaid';
-export type Owner = { id: number; name: string; owed: string; lentThisYear: string; repaidThisYear: string };
-export type LoanEntry = { id: number; ownerId: number; owner: string; kind: LoanKind; on: string; where: string; note: string | null; issue: string | null; amount: string };
-export type OwnerLoans = { total: string; taxYearFrom: string; owners: Owner[]; recent: LoanEntry[] };
+/** packages/db/src/money/owner-loans.ts: a person who lends to the business, and their loan account. */
+export type Lender = { accountId: number; person: string; account: string; owed: string; lentThisYear: string; repaidThisYear: string };
+export type LoanLine = { entryId: number; date: string; accountId: number; person: string; kind: LoanKind; amount: string; other: string; memo: string };
+/** `kind` 'asset' (a bank or cash account) or 'expense' (a bill the person paid directly; lent only). */
+export type LoanAccount = { id: number; name: string; group: string | null; kind: string };
+export type OwnerLoans = { lenders: Lender[]; totalOwed: string; lines: LoanLine[]; accounts: LoanAccount[] };
 
-/** `accountId` null with `bill` (an expense head): the person paid a bill directly (lent only). `issue`: the money issue this fixes. */
-export type RecordLoanBody = Keyed & { ownerId: number; kind: LoanKind; amount: string; accountId: number | null; bill?: string; on: string; note: string; issue?: string };
-
-export const getOwnerLoans = () => read<OwnerLoans>('owner-loans', demo.ownerLoans);
-/** Needs the fingerprint. */
-export const recordLoan = (b: RecordLoanBody) => write<LoanEntry>('owner-loans', b, () => demo.recordLoan(b));
-
-/* ------------------------------------------------------------------ expenses */
-
-export type ExpenseHead = { name: string; amount: string };
-export type Expense = { id: number; what: string; on: string; store: string; from: string; amount: string; receipt: boolean };
-export type Expenses = { month: string; total: string; vsLastMonthPct: number | null; heads: ExpenseHead[]; recent: Expense[] };
-
-/** `from`: an account id, or `owner` for the owner's own money (posted as their loan). `storeId` null = shared. */
-export type RecordExpenseBody = Keyed & { amount: string; head: string; from: { accountId: number } | { ownerId: number }; storeId: number | null; on: string; note: string; receipt: boolean };
-
-export const EXPENSE_HEADS = ['Utilities', 'Rent', 'Salaries', 'Fuel and travel', 'Packing material', 'Repairs', 'Office'] as const;
-
-export const getExpenses = (store: number | null) => read<Expenses>('expenses', () => demo.expenses(store));
-/** Needs the fingerprint. */
-export const recordExpense = (b: RecordExpenseBody) => write<Expense>('expenses', b, () => demo.recordExpense(b));
-
-/* ------------------------------------------------------------------ salary advances */
-
-export type StaffAdvance = { id: number; name: string; salary: string; owed: string; last: string | null };
-export type AdvanceEntry = { id: number; staffId: number; name: string; on: string; from: string; reason: string | null; amount: string };
-export type Advances = { total: string; payDay: string; month: string; staff: StaffAdvance[]; recent: AdvanceEntry[] };
-export type PayAdvanceBody = Keyed & { staffId: number; amount: string; accountId: number; on: string; reason: string };
-
-export const getAdvances = () => read<Advances>('advances', demo.advances);
-/** Needs the fingerprint. */
-export const payAdvance = (b: PayAdvanceBody) => write<AdvanceEntry>('advances', b, () => demo.payAdvance(b));
-
-/* ------------------------------------------------------------------ money issues */
-
-export type IssueTab = 'you' | 'staff' | 'sonic' | 'statement';
-export type IssueState = 'open' | 'ready' | 'waiting';
-export type IssueRow = { code: string; tab: IssueTab; title: string; amount: string | null; state: IssueState; sub: string };
-export type IssueList = { counts: Record<IssueTab | 'all', number>; rows: IssueRow[] };
-
-export type IssueEvent = { tone: 'info' | 'warn' | 'bad' | 'ok'; text: string; on: string };
-export type IssueDetail = IssueRow & {
-  raised: string;
-  month: string;
-  text: string;
-  history: IssueEvent[];
-  /** a fix the app can do: record the amount as the owner's loan into an account */
-  ownerLoanFix: { amount: string; accountId: number; account: string; on: string } | null;
-  askable: string[];
-  answer: string | null;
+/**
+ * `otherAccountId`: the bank or cash account the money came into (lent) or went out of (repaid), or for lent an expense
+ * account (a bill paid directly). With `issue`, that money issue is closed as fixed with this voucher.
+ */
+export type RecordLoanBody = Keyed & {
+  lenderAccountId: number;
+  kind: LoanKind;
+  amount: string;
+  date: string;
+  otherAccountId: number;
+  note: string;
+  issue?: { id: number; version: number } | null;
 };
 
-export const getIssues = () => read<IssueList>('issues', demo.issues);
-export const getIssue = (code: string) => read<IssueDetail>(`issues/${code}`, () => demo.issue(code));
-export const answerIssue = (code: string, text: string) => write<IssueDetail>(`issues/${code}/answer`, { text }, () => demo.answerIssue(code, text));
-export const askAboutIssue = (code: string, who: string, text: string) => write<IssueDetail>(`issues/${code}/ask`, { who, text }, () => demo.askAboutIssue(code, who, text));
-/** Needs the fingerprint. */
-export const dismissIssue = (code: string, note: string) => write<IssueDetail>(`issues/${code}/dismiss`, { note }, () => demo.dismissIssue(code, note));
+export const getOwnerLoans = () => api.get<OwnerLoans>(`${P}/loans`, { demo: () => demo.ownerLoans() });
+/** **F key**. */
+/** `issueFixed`/`warning` come only with `issue`: the loan stands even when the issue could not be closed (change 42). */
+export type RecordLoanAnswer = { entryId: number; issueFixed?: boolean; warning?: string | null };
+export const recordLoan = (b: RecordLoanBody) => api.post<RecordLoanAnswer>(`${P}/loans`, b, { demo: () => demo.recordLoan(b) });
 
-/* ------------------------------------------------------------------ closing a month */
+/* ------------------------------------------------------------------ 8.3 expenses */
 
-export type CloseCheck = { label: string; sub: string; state: 'ok' | 'warn' | 'stop' };
-export type MonthClose = { month: string; label: string; closed: boolean; checks: CloseCheck[] };
+export type ExpenseItem = {
+  entryId: number;
+  code: string;
+  date: string;
+  headId: number;
+  head: string;
+  storeId: number | null;
+  /** 'Shared' when storeId is null */
+  store: string | null;
+  paidFrom: string | null;
+  description: string;
+  amount: string;
+  hasReceipt: boolean;
+};
+
+export type Expenses = {
+  month: string;
+  total: string;
+  byHead: { headId: number; head: string; amount: string }[];
+  byStore: { storeId: number | null; store: string; amount: string }[];
+  /** the latest 50 */
+  items: ExpenseItem[];
+  heads: IdName[];
+  payFrom: IdName[];
+  /** the code answers `person` (§8.3 says `name`) */
+  lenders: { accountId: number; person: string }[];
+};
+
+/** A store id, `shared`, or null for every store. */
+export type ExpenseStore = number | 'shared' | null;
+
+/**
+ * Exactly one of `paidFromAccountId` (a Payment Voucher) or `ownerLenderAccountId` (posted as a loan from that person).
+ * `storeId` null = shared. `note` 3–300. A receipt goes as a multipart upload; the app sends none yet (Growtize posts
+ * the voucher before it checks the file, so a refused file followed by a retry would post twice).
+ */
+export type RecordExpenseBody = Keyed & {
+  amount: string;
+  headId: number;
+  paidFromAccountId: number | null;
+  ownerLenderAccountId: number | null;
+  storeId: number | null;
+  date: string;
+  note: string;
+};
+
+export const getExpenses = (month: string, store: ExpenseStore) =>
+  api.get<Expenses>(`${P}/expenses`, { query: { month, store: store ?? undefined }, demo: () => demo.expenses(month, store) });
+/** **F key**. */
+/** `documentId` null with `warning` when a receipt was sent but could not be kept; the expense stands (change 42). */
+export type RecordExpenseAnswer = { entryId: number; documentId: number | null; warning: string | null };
+export const recordExpense = (b: RecordExpenseBody) => api.post<RecordExpenseAnswer>(`${P}/expenses`, b, { demo: () => demo.recordExpense(b) });
+
+/* ------------------------------------------------------------------ 8.4 staff advances */
+
+/** A "Salary payable – <name>" account that salary vouchers credit. `owed`: what the business owes them (negative: they owe). */
+export type AdvancePerson = {
+  accountId: number;
+  name: string;
+  salary: string | null;
+  takenThisMonth: string;
+  leftThisMonth: string | null;
+  lastAdvance: { entryId: number; date: string; amount: string } | null;
+  owed: string;
+};
+
+export type AdvanceLine = {
+  entryId: number;
+  code: string;
+  date: string;
+  accountId: number;
+  name: string;
+  amount: string;
+  countedAgainstSalary: string;
+  reason: string;
+  paidFrom: string | null;
+};
+
+export type Advances = { month: string; people: AdvancePerson[]; recent: AdvanceLine[]; payFrom: IdName[] };
+
+/** `reason` 3–300. */
+export type PayAdvanceBody = Keyed & { accountId: number; amount: string; fromAccountId: number; date: string; reason: string };
+/** `warning`: over what is left of the month's salary, or no salary entered (it is paid all the same). */
+export type PayAdvanceAnswer = { entryId: number; countedAgainstSalary: string; warning: string | null };
+
+export const getAdvances = () => api.get<Advances>(`${P}/advances`, { demo: () => demo.advances() });
+/** Changes no books (audited). null clears it. */
+export const setSalary = (accountId: number, salary: string | null) =>
+  api.put<{ accountId: number; salary: string | null }>(`${P}/advances/${accountId}/salary`, { salary }, { demo: () => demo.setSalary(accountId, salary) });
+/** **F key**. Settles their open salary dues now, the rest the next salary. */
+export const payAdvance = (b: PayAdvanceBody) => api.post<PayAdvanceAnswer>(`${P}/advances`, b, { demo: () => demo.payAdvance(b) });
+
+/* ------------------------------------------------------------------ 8.5 the money to-do */
+
+export type IssueFilter = 'me' | 'staff' | 'courier' | 'statement' | 'all';
+export type IssueCounts = Record<IssueFilter, number>;
+
+export type MoneyTodo = {
+  issues: IssueCounts;
+  /** the oldest ended month still open */
+  monthClose: { month: string; blockers: string[] } | null;
+  /** dues to pay */
+  dues: { overdue: number; overdueAmount: string; thisWeek: number; thisWeekAmount: string; noDate: number };
+  /** the active pay-from accounts with "cash" in the name */
+  cashCounts: { accountId: number; name: string; lastCountedOn: string | null; daysAgo: number | null }[];
+};
+
+export const getMoneyTodo = () => api.get<MoneyTodo>(`${P}/todo`, { demo: () => demo.todo() });
+
+/* ------------------------------------------------------------------ 8.6 money issues */
+
+export type IssueState = 'open' | 'waiting' | 'ready' | 'fixed' | 'not_issue';
+export type IssueSource = 'bank' | 'sonic' | 'chat' | 'check' | 'report' | 'other';
+
+export type IssueRow = {
+  id: number;
+  code: string | null;
+  title: string;
+  month: string | null;
+  amount: string | null;
+  source: IssueSource;
+  askedOf: string | null;
+  question: string | null;
+  state: IssueState;
+  answered: boolean;
+  /** the voucher that fixed it */
+  entryId: number | null;
+  draftEntryId: number | null;
+  version: number;
+  updatedAt: string;
+};
+
+export type IssueEventKind = 'raised' | 'answer' | 'state' | 'note' | 'fixed' | 'edit';
+export type IssuePage = IssueRow & {
+  detail: string | null;
+  answer: string | null;
+  closingNote: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  events: { kind: IssueEventKind; detail: string; by: string | null; at: string }[];
+};
+
+/** `people`: everyone ever asked about an issue, for the Ask list. */
+export type IssueList = { rows: IssueRow[]; counts: IssueCounts; people: string[] };
+
+export const getIssues = (filter: IssueFilter) => api.get<IssueList>(`${P}/issues`, { query: { filter }, demo: () => demo.issues(filter) });
+export const getIssue = (id: number) => api.get<IssuePage>(`${P}/issues/${id}`, { demo: () => demo.issue(id) });
+/** `answer` 1–8000. Moves it to ready. */
+export const answerIssue = (id: number, answer: string, version: number) =>
+  api.post<VersionAnswer>(`${P}/issues/${id}/answer`, { answer, version }, { demo: () => demo.answerIssue(id, answer) });
+/** `askedOf` 1–120, `question` 3–600. Moves it to waiting. */
+export const askAboutIssue = (id: number, askedOf: string, question: string, version: number) =>
+  api.post<VersionAnswer>(`${P}/issues/${id}/ask`, { askedOf, question, version }, { demo: () => demo.askAboutIssue(id, askedOf, question) });
+/** **F**. `note` 3–600. Closes it as not an issue. */
+export const dismissIssue = (id: number, note: string, version: number) =>
+  api.post<VersionAnswer>(`${P}/issues/${id}/dismiss`, { note, version }, { demo: () => demo.dismissIssue(id, note) });
+
+/* ------------------------------------------------------------------ 8.7 closing a month */
+
+export type MonthCheck = {
+  month: string;
+  closed: boolean;
+  version: number;
+  ended: boolean;
+  earlierOpen: string[];
+  drafts: number;
+  openIssues: number;
+  /** bank and wallet accounts that moved money in the month with no statement to its last booked day */
+  missingStatements: string[];
+  blockers: string[];
+  /** every blocker is one a reason may close over (open issues, missing statements) */
+  canCloseWithReason: boolean;
+};
+
 export const REASON_MIN = 5;
 export const REASON_MAX = 300;
 
-export const getMonthClose = () => read<MonthClose>('month-close', demo.monthClose);
-/** Needs the fingerprint. Refused while any check is `stop`. */
-export const closeMonth = (month: string, reason: string) => write<MonthClose>(`months/${month}/close`, { reason }, () => demo.closeMonth(month, reason));
+export const getMonth = (month: string) => api.get<MonthCheck>(`${P}/months/${month}`, { demo: () => demo.month(month) });
+/** **F**. With blockers, only when `canCloseWithReason`, with a reason of 5–300. */
+export const closeMonth = (month: string, version: number, reason: string | null) =>
+  api.post<VersionAnswer>(`${P}/months/${month}/close`, { version, reason }, { demo: () => demo.closeMonth(month, reason) });
+/** **F**. A reason of 5–300. */
+export const reopenMonth = (month: string, version: number, reason: string) =>
+  api.post<VersionAnswer>(`${P}/months/${month}/reopen`, { version, reason }, { demo: () => demo.reopenMonth(month) });
 
-/* ------------------------------------------------------------------ dues */
+/* ------------------------------------------------------------------ 8.8 dues */
 
-export type DueGroup = 'overdue' | 'week' | 'next';
-export type Due = { id: number; name: string; ref: string | null; sub: string; due: string; amount: string; group: DueGroup; kind: 'bill' | 'salaries' | 'recurring'; duplicateIssue: string | null };
-export type Receivable = { id: number; name: string; sub: string; amount: string; group: 'overdue' | 'ready'; courierPaymentId: number | null };
-export type Dues = { dueThisWeek: string; overdue: number; duplicates: number; cashAndBank: string; toPay: Due[]; toReceive: Receivable[]; walletReady: string };
-export type PayDueBody = Keyed & { amount: string; accountId: number; on: string; note: string };
+export type DueDirection = 'pay' | 'receive';
+export type DueBucket = 'overdue' | 'this_week' | 'next_week' | 'later' | 'no_date';
+export const DUE_BUCKETS: DueBucket[] = ['overdue', 'this_week', 'next_week', 'later', 'no_date'];
 
-export const getDues = () => read<Dues>('dues', demo.dues);
-/** Needs the fingerprint. Less than the amount pays part; the rest stays due. */
-export const payDue = (id: number, b: PayDueBody) => write<Due | null>(`dues/${id}/pay`, b, () => demo.payDue(id, b));
-
-/* ------------------------------------------------------------------ cash count */
-
-export type CashBox = { id: number; name: string; books: string; lastCounted: { on: string; matched: boolean } | null };
-export type CashCountEntry = { id: number; boxId: number; on: string; by: string; amount: string; diff: string; issue: string | null };
-export type CashCount = { at: string; boxes: CashBox[]; recent: CashCountEntry[] };
-
-export const getCashCount = () => read<CashCount>('cash-count', demo.cashCount);
-/** Posts nothing: a difference raises a money issue. No fingerprint. */
-export const saveCashCount = (boxId: number, counted: string, note: string) => write<CashCountEntry>('cash-count', { boxId, counted, note }, () => demo.saveCashCount(boxId, counted, note));
-
-/* ------------------------------------------------------------------ the money to-do */
-
-export type MoneyTodo = {
-  count: number;
-  close: { month: string; label: string; blocked: string | null };
-  issues: IssueList['counts'];
-  /** what is due this week (overdue included): `count` dues */
-  dues: { count: number; bills: string; salaries: string; total: string; overdue: number; duplicates: number };
-  courierPayments: { count: number; amount: string; couriers: string[] };
-  wallet: { diff: string; issue: string } | null;
-  cash: { books: string; lastCounted: string | null; days: number };
-  month: { netProfit: string; recordedPct: number; expenses: string; expensesVsLastPct: number | null; owedToOwners: string };
+/** packages/db/src/money/dues.ts Due + bucket and the open issues raised on it. `id` < 0: a supplier bill (paid in the portal). */
+export type Due = {
+  id: number;
+  entryId: number | null;
+  code: string | null;
+  date: string | null;
+  direction: DueDirection;
+  /** 'Bill Voucher', 'Salary Voucher', 'Supplier bill', … */
+  typeName: string;
+  name: string;
+  payBy: string | null;
+  account: IdName;
+  person: string | null;
+  adjustAccount: IdName | null;
+  amount: string;
+  settled: string;
+  left: string;
+  state: 'to_settle' | 'part' | 'settled' | 'over';
+  fromOldSystem: boolean;
+  version: number;
+  billId?: number;
+  bucket: DueBucket;
+  issues: { id: number; title: string }[];
 };
 
-export const getMoneyTodo = () => read<MoneyTodo>('todo', demo.todo);
+export type Dues = { rows: Due[]; totals: Record<DueBucket, string>; payFrom: IdName[] };
+
+/** All or part (≤ what is left). `note` up to 200. Answers the voucher and the due's new version (§8 says "the due"). */
+export type PayDueBody = Keyed & { amount: string; accountId: number; date: string; note: string; version: number };
+
+export const getDues = (direction: DueDirection) => api.get<Dues>(`${P}/dues`, { query: { direction }, demo: () => demo.dues(direction) });
+/** **F key**. A supplier bill (id < 0) is refused (409): it is paid in the portal. */
+export const payDue = (id: number, b: PayDueBody) =>
+  api.post<{ entryId: number; version: number }>(`${P}/dues/${id}/pay`, b, { demo: () => demo.payDue(id, b) });
+
+/** A supplier bill is paid in the portal (Purchasing › Bills). */
+export const isSupplierBill = (d: Pick<Due, 'id'>) => d.id < 0;
+
+/* ------------------------------------------------------------------ 8.9 count the cash */
+
+export type CashCountRow = {
+  id: number;
+  countedOn: string;
+  counted: string;
+  /** the books at the end of that day */
+  book: string;
+  /** counted − book */
+  difference: string;
+  countedBy: string | null;
+  note: string | null;
+  /** the money issue a difference raised */
+  issueId: number | null;
+};
+
+/** `balance`: the cash book's money in − out (a count's `book` is the ledger at the end of its day). */
+export type CashCount = { account: IdName; accounts: IdName[]; balance: string; counts: CashCountRow[] };
+export type CashCountBody = { accountId: number; countedOn: string; counted: string; countedBy?: string | null; note?: string | null };
+
+/** `account` defaults to the first pay-from account, cash first. */
+export const getCashCount = (account?: number) =>
+  api.get<CashCount>(`${P}/cash-count`, { query: { account }, demo: () => demo.cashCount(account) });
+/** Posts nothing: a difference raises a money issue. No fingerprint. */
+export const saveCashCount = (b: CashCountBody) => api.post<CashCountRow>(`${P}/cash-count`, b, { demo: () => demo.saveCashCount(b) });

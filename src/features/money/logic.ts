@@ -1,20 +1,21 @@
-import type { CloseCheck, IssueList, IssueRow, IssueState, IssueTab } from '@/api/money';
+import type { DueBucket, IssueFilter, IssueState, MonthCheck, MoneyTodo } from '@/api/money';
 import type { Tone } from '@/ui/theme';
 import { REASON_MAX, REASON_MIN } from '@/api/money';
 
 /** Whole rupees throughout: these are for what the screens say, never for what is sent. */
 
-/** What is left of a salary after the advances taken and this one; `low` under half, `beyond` when it goes past it. */
-export function advanceLeft(salary: number, taken: number, amount: number): { left: number; low: boolean; beyond: boolean } {
-  const raw = salary - taken - amount;
-  const left = Math.max(0, raw);
-  return { left, low: left < salary / 2, beyond: raw < 0 };
+/** What is left of a month's salary after this advance; `beyond` when it goes past it. null with no salary entered. */
+export function advanceLeft(left: number | null, amount: number): { left: number; beyond: boolean } | null {
+  if (left === null) return null;
+  const raw = left - amount;
+  return { left: Math.max(0, raw), beyond: raw < 0 };
 }
 
-/** A person on Salary advances: how much of the salary is taken (%), whether that is half or more, and what is left. */
-export function staffLine(salary: number, owed: number): { pct: number; high: boolean; left: number } {
-  const pct = salary ? Math.round((owed / salary) * 100) : 0;
-  return { pct, high: pct >= 50, left: Math.max(0, salary - owed) };
+/** A person on Salary advances: how much of the salary is taken this month (%), and whether that is half or more. */
+export function staffLine(salary: number | null, taken: number): { pct: number; high: boolean } | null {
+  if (!salary) return null;
+  const pct = Math.round((taken / salary) * 100);
+  return { pct, high: pct >= 50 };
 }
 
 /** An account's balance after paying `amount` from it. */
@@ -34,20 +35,14 @@ export function barPct(value: number, max: number): number {
   return max > 0 ? Math.round((value / max) * 1000) / 10 : 0;
 }
 
-/** A tab of Money issues: its rows, its count, and whether the count is more than the rows listed. */
-export function issuesFor(list: IssueList, tab: IssueTab | 'all'): { rows: IssueRow[]; total: number; more: boolean } {
-  const rows = tab === 'all' ? list.rows : list.rows.filter((r) => r.tab === tab);
-  const total = list.counts[tab];
-  return { rows, total, more: rows.length < total };
-}
-
 /**
- * Closing a month: any `stop` blocks it outright; closing over `warn` checks needs the owner's reason (5–300 characters,
- * kept with the close).
+ * Closing a month (Growtize decides; this mirrors its rule for the button): closed or no blockers → close as it is;
+ * blockers a reason may close over → a reason of 5–300 characters; any other blocker (drafts, an earlier open month, a
+ * month not ended) → cannot close here.
  */
-export function closeState(checks: CloseCheck[], reason: string): { blocked: boolean; needsReason: boolean; reasonOk: boolean; canClose: boolean } {
-  const blocked = checks.some((c) => c.state === 'stop');
-  const needsReason = checks.some((c) => c.state !== 'ok');
+export function closeState(m: Pick<MonthCheck, 'closed' | 'blockers' | 'canCloseWithReason'>, reason: string): { blocked: boolean; needsReason: boolean; reasonOk: boolean; canClose: boolean } {
+  const needsReason = m.blockers.length > 0;
+  const blocked = m.closed || (needsReason && !m.canCloseWithReason);
   const n = reason.trim().length;
   const reasonOk = n >= REASON_MIN && reason.length <= REASON_MAX;
   return { blocked, needsReason, reasonOk, canClose: !blocked && (!needsReason || reasonOk) };
@@ -58,4 +53,32 @@ export const ISSUE_STATE: Record<IssueState, { label: string; tone: Tone }> = {
   open: { label: 'Open', tone: 'bad' },
   ready: { label: 'Ready to fix', tone: 'info' },
   waiting: { label: 'Waiting', tone: 'warn' },
+  fixed: { label: 'Fixed', tone: 'ok' },
+  not_issue: { label: 'Not an issue', tone: 'muted' },
+};
+
+/** A cash account is due a count when it has never been counted or was last counted before today. */
+export const countDue = (c: MoneyTodo['cashCounts'][number]) => c.daysAgo === null || c.daysAgo > 0;
+
+/** What needs the owner in the books: issues for them, a month to close, dues overdue or this week, cash to count. */
+export function todoCount(t: MoneyTodo): number {
+  return t.issues.me + (t.monthClose ? 1 : 0) + t.dues.overdue + t.dues.thisWeek + t.cashCounts.filter(countDue).length;
+}
+
+/** The Money issues tabs, in order. */
+export const ISSUE_TABS: { key: IssueFilter; label: string }[] = [
+  { key: 'me', label: 'For you' },
+  { key: 'staff', label: 'Waiting on staff' },
+  { key: 'courier', label: 'Couriers' },
+  { key: 'statement', label: 'Bank statements' },
+  { key: 'all', label: 'All' },
+];
+
+/** The Dues groups, in Growtize's order. */
+export const BUCKET_LABEL: Record<DueBucket, string> = {
+  overdue: 'Overdue',
+  this_week: 'This week',
+  next_week: 'Next week',
+  later: 'Later',
+  no_date: 'No pay-by date',
 };

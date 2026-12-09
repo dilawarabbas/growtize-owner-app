@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import { router, type Href } from 'expo-router';
-import type { MoneyAccount } from '@/api/money';
+import type { IdName } from '@/api/money';
 import { Field } from '@/features/couriers/ui';
 import { dmyToYmd, pkDay, toPaisa, ymdToDmy } from '@/features/couriers/util';
 import { Card, Chip, Stack } from '@/ui/components';
@@ -92,7 +92,7 @@ export function ChoiceChips<K extends string | number>({ label, items, value, on
   );
 }
 
-export const accountItems = (accounts: MoneyAccount[]) => accounts.map((a) => ({ key: a.id, label: a.name }));
+export const accountItems = (accounts: IdName[]) => accounts.map((a) => ({ key: a.id, label: a.name }));
 
 /** An amount typed by the owner: rupees, digits and commas; null when it is not an amount. */
 export function rupees(text: string): number | null {
@@ -126,7 +126,7 @@ export function useKey() {
 export function ErrorNote({ error }: { error: unknown }) {
   if (!error) return null;
   const e = error as { code?: string; message?: string };
-  const text = e.code === 'NETWORK' ? 'No connection. Nothing was saved.' : e.code === 'FINGERPRINT_CANCELLED' ? 'Cancelled. Nothing was saved.' : (e.message ?? 'Nothing was saved.');
+  const text = e.code === 'NETWORK' ? 'No connection. Nothing was saved.' : e.code === 'FINGERPRINT_CANCELLED' ? 'Cancelled. Nothing was saved.' : e.code === 'VERSION_CONFLICT' ? 'Someone changed this meanwhile. Go back and look again; nothing was saved.' : (e.message ?? 'Nothing was saved.');
   return (
     <Card tight kind="rose">
       <T v="sm" tone="bad">{text}</T>

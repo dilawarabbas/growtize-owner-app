@@ -1,492 +1,519 @@
 import { ApiError } from '../client';
 import type {
-  AdvanceEntry,
+  AdvanceLine,
+  AdvancePerson,
   Advances,
+  Cash,
   CashCount,
-  CashCountEntry,
-  CashPosition,
+  CashCountBody,
+  CashCountRow,
   Due,
+  DueBucket,
+  DueDirection,
   Dues,
-  Expense,
+  ExpenseItem,
+  ExpenseStore,
   Expenses,
-  IssueDetail,
+  IdName,
+  IssueCounts,
+  IssueFilter,
   IssueList,
+  IssuePage,
   IssueRow,
-  IssueTab,
-  LoanEntry,
-  MoneyAccount,
+  LoanLine,
+  MonthCheck,
   MoneyTodo,
-  MonthClose,
   OwnerLoans,
+  PayAdvanceAnswer,
   PayAdvanceBody,
   PayDueBody,
+  RecordExpenseAnswer,
   RecordExpenseBody,
+  RecordLoanAnswer,
   RecordLoanBody,
+  VersionAnswer,
 } from '../money';
 
 /**
- * Sample data from the design canvas (Cash position, Owner loans, Expenses, Salary advances, Money to-do, Money issues,
- * Close the month, Due to pay / to receive, Count the cash). Not real figures. What the owner records in demo mode
- * changes these figures until the app restarts, so the screens can be tried end to end.
+ * The design's sample Money data (canvas rows 9–10) in Growtize's §8 shapes. It changes as the screens post, so the
+ * flows can be tried end to end in demo mode. Never used in a real build.
  */
 
 const money = (n: number) => n.toFixed(2);
-const num = (s: string) => Number(s);
-const rsText = (n: number) => `Rs ${Math.round(n).toLocaleString('en-US')}`;
-const dm = (ymd: string) => `${ymd.slice(8, 10)}-${ymd.slice(5, 7)}`;
-let nextId = 1000;
+const num = (s: string | null) => Number(s ?? 0);
+let nextId = 5000;
+const now = () => new Date().toISOString();
+const today = () => new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
+const thisMonth = () => today().slice(0, 7);
+const lastMonth = () => {
+  const y = Number(thisMonth().slice(0, 4));
+  const m = Number(thisMonth().slice(5, 7));
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+};
+const refuse = (msg: string, code = 'ACTION_NOT_ALLOWED', status = 409): never => {
+  throw new ApiError(status, code, msg);
+};
+const needAmount = (s: string): number => {
+  const n = Number(s.replace(/,/g, ''));
+  if (!Number.isFinite(n) || n <= 0) refuse('Enter an amount above nothing.', 'INVALID_AMOUNT', 422);
+  return n;
+};
 
 /* ------------------------------------------------------------------ accounts */
 
-type Acc = MoneyAccount & { opened: number; in: number; out: number; sub?: string };
+type Acc = { id: number; name: string; opening: number; in: number; out: number; entries: number };
 const accs: Acc[] = [
-  { id: 1, name: 'HBL', kind: 'bank', balance: money(1_840_000), opened: 1_792_000, in: 86_500, out: 38_500 },
-  { id: 2, name: 'Easypaisa', kind: 'wallet', balance: money(290_000), opened: 281_200, in: 12_800, out: 4_000 },
-  { id: 3, name: 'Cash in hand', kind: 'cash', balance: money(180_000), opened: 194_600, in: 0, out: 14_600, sub: 'counted 08-12 · matches the books' },
+  { id: 1, name: 'HBL – Current', opening: 1_792_000, in: 98_000, out: 50_000, entries: 4 },
+  { id: 2, name: 'Easypaisa', opening: 310_000, in: 0, out: 20_000, entries: 1 },
+  { id: 3, name: 'Cash in hand', opening: 165_000, in: 27_000, out: 12_000, entries: 3 },
+  { id: 4, name: 'Rider float cash', opening: 12_000, in: 0, out: 0, entries: 0 },
 ];
-const acc = (id: number) => {
-  const a = accs.find((x) => x.id === id);
-  if (!a) throw new ApiError(422, 'VALIDATION', 'Choose an account.');
-  return a;
-};
-function move(id: number, amount: number) {
+const acc = (id: number) => accs.find((a) => a.id === id) ?? refuse('That account is not one money is paid from.');
+const closing = (a: Acc) => a.opening + a.in - a.out;
+const payFrom = (): IdName[] => accs.map(({ id, name }) => ({ id, name }));
+function out(id: number, n: number) {
   const a = acc(id);
-  a.balance = money(num(a.balance) + amount);
-  if (amount >= 0) a.in += amount;
-  else a.out -= amount;
+  a.out += n;
+  a.entries += 1;
 }
-const cashAndBank = () => accs.reduce((t, a) => t + num(a.balance), 0);
+function into(id: number, n: number) {
+  const a = acc(id);
+  a.in += n;
+  a.entries += 1;
+}
 
-export const accounts = (): MoneyAccount[] => accs.map(({ id, name, kind, balance }) => ({ id, name, kind, balance }));
+const WALLET = 480_400;
+const WALLET_BOOKS = 478_200;
+
+export function cash(): Cash {
+  const rows = accs.map((a) => ({ accountId: a.id, name: a.name, opening: money(a.opening), in: money(a.in), out: money(a.out), closing: money(closing(a)), entries: a.entries }));
+  const sum = (k: 'opening' | 'in' | 'out' | 'closing') => money(rows.reduce((t, r) => t + num(r[k]), 0));
+  return {
+    date: today(),
+    rows,
+    totals: { opening: sum('opening'), in: sum('in'), out: sum('out'), closing: sum('closing'), entries: rows.reduce((t, r) => t + r.entries, 0) },
+    wallet: { accountId: 9, account: 'Courier payouts – Sonic LogiPay', walletBalance: money(WALLET), booksBalance: money(WALLET_BOOKS), difference: money(WALLET - WALLET_BOOKS), at: new Date(Date.now() - 40 * 60_000).toISOString() },
+  };
+}
 
 /* ------------------------------------------------------------------ owner loans */
 
-const owners = [
-  { id: 1, name: 'Kamran', owed: 2_450_000, lent: 600_000, repaid: 150_000 },
-  { id: 2, name: 'Ayesha', owed: 800_000, lent: 200_000, repaid: 0 },
+const lenders = [
+  { accountId: 11, person: 'Kamran', account: 'Loan from Kamran', owed: 2_450_000, lentThisYear: 625_000, repaidThisYear: 150_000 },
+  { accountId: 12, person: 'Ayesha', account: 'Loan from Ayesha', owed: 800_000, lentThisYear: 200_000, repaidThisYear: 0 },
 ];
-const loanLog: LoanEntry[] = [
-  { id: 5, ownerId: 1, owner: 'Kamran', kind: 'lent', on: '2026-12-05', where: 'into HBL', note: 'supplier payment cover', issue: null, amount: money(250_000) },
-  { id: 4, ownerId: 1, owner: 'Kamran', kind: 'repaid', on: '2026-11-28', where: 'from HBL', note: null, issue: null, amount: money(150_000) },
-  { id: 3, ownerId: 2, owner: 'Ayesha', kind: 'lent', on: '2026-11-20', where: 'into Cash in hand', note: null, issue: null, amount: money(200_000) },
-  { id: 2, ownerId: 1, owner: 'Kamran', kind: 'lent', on: '2026-11-14', where: 'paid directly', note: null, issue: 'O3', amount: money(35_000) },
-  { id: 1, ownerId: 1, owner: 'Kamran', kind: 'lent', on: '2026-11-02', where: 'into Easypaisa', note: null, issue: null, amount: money(315_000) },
+const lender = (id: number) => lenders.find((l) => l.accountId === id) ?? refuse('That person does not lend to the business.');
+
+const HEADS: IdName[] = [
+  { id: 21, name: 'Salaries' },
+  { id: 22, name: 'Rent' },
+  { id: 23, name: 'Courier charges' },
+  { id: 24, name: 'Utilities' },
+  { id: 25, name: 'Packing material' },
+  { id: 26, name: 'Fuel and travel' },
+  { id: 27, name: 'Office' },
+];
+const head = (id: number) => HEADS.find((h) => h.id === id) ?? refuse('That is not an expense head.');
+
+const loanLines: LoanLine[] = [
+  { entryId: 4101, date: '2026-12-05', accountId: 11, person: 'Kamran', kind: 'lent', amount: '250000.00', other: 'HBL – Current', memo: 'Supplier payment cover' },
+  { entryId: 4090, date: '2026-11-28', accountId: 11, person: 'Kamran', kind: 'repaid', amount: '150000.00', other: 'HBL – Current', memo: '' },
+  { entryId: 4071, date: '2026-11-20', accountId: 12, person: 'Ayesha', kind: 'lent', amount: '200000.00', other: 'Cash in hand', memo: '' },
 ];
 
 export const ownerLoans = (): OwnerLoans => ({
-  total: money(owners.reduce((t, o) => t + o.owed, 0)),
-  taxYearFrom: '2026-07-01',
-  owners: owners.map((o) => ({ id: o.id, name: o.name, owed: money(o.owed), lentThisYear: money(o.lent), repaidThisYear: money(o.repaid) })),
-  recent: loanLog.slice(0, 8),
+  lenders: lenders.map((l) => ({ ...l, owed: money(l.owed), lentThisYear: money(l.lentThisYear), repaidThisYear: money(l.repaidThisYear) })),
+  totalOwed: money(lenders.reduce((t, l) => t + l.owed, 0)),
+  lines: structuredClone(loanLines),
+  accounts: [...accs.map((a) => ({ id: a.id, name: a.name, group: 'Cash and bank', kind: 'asset' })), ...HEADS.map((h) => ({ ...h, group: 'Expenses', kind: 'expense' }))],
 });
 
-function addLoan(ownerId: number, kind: 'lent' | 'repaid', amount: number, on: string, where: string, note: string | null): LoanEntry {
-  const o = owners.find((x) => x.id === ownerId);
-  if (!o) throw new ApiError(422, 'VALIDATION', 'Choose who lent it.');
-  if (kind === 'repaid' && amount > o.owed) throw new ApiError(422, 'VALIDATION', `The business owes ${o.name} only ${rsText(o.owed)}.`);
-  o.owed += kind === 'lent' ? amount : -amount;
-  if (kind === 'lent') o.lent += amount;
-  else o.repaid += amount;
-  const e: LoanEntry = { id: nextId++, ownerId, owner: o.name, kind, on, where, note: note || null, issue: null, amount: money(amount) };
-  loanLog.unshift(e);
-  return e;
-}
-
-export function recordLoan(b: RecordLoanBody): LoanEntry {
-  const amount = num(b.amount);
-  if (!(amount > 0)) throw new ApiError(422, 'VALIDATION', 'Enter the amount.');
-  let where: string;
-  if (b.accountId === null) {
-    if (b.kind !== 'lent' || !b.bill) throw new ApiError(422, 'VALIDATION', 'Choose where the money went.');
-    where = `paid ${b.bill} directly`;
-    addExpenseRow(b.bill, amount, b.on, 'Shared', `${owners.find((o) => o.id === b.ownerId)?.name ?? 'Owner'}'s own money`, b.note || b.bill, false);
-  } else {
-    const a = acc(b.accountId);
-    if (b.kind === 'repaid' && num(a.balance) < amount) throw new ApiError(422, 'VALIDATION', `${a.name} has only ${rsText(num(a.balance))}.`);
-    move(a.id, b.kind === 'lent' ? amount : -amount);
-    where = `${b.kind === 'lent' ? 'into' : 'from'} ${a.name}`;
+export function recordLoan(b: RecordLoanBody): RecordLoanAnswer {
+  const n = needAmount(b.amount);
+  const l = lender(b.lenderAccountId);
+  const isHead = HEADS.some((h) => h.id === b.otherAccountId);
+  if (b.kind === 'repaid' && isHead) refuse('A repayment goes out of a bank or cash account.');
+  if (b.kind === 'repaid' && n > l.owed) refuse(`The business owes ${l.person} less than that.`, 'INVALID_AMOUNT', 422);
+  if (b.issue) {
+    const i = issueRow(b.issue.id);
+    if (i.version !== b.issue.version) refuse('Someone changed this issue. Look again.', 'VERSION_CONFLICT');
+    if (i.state === 'fixed' || i.state === 'not_issue') refuse('This issue is closed already.');
   }
-  const e = addLoan(b.ownerId, b.kind, amount, b.on, where, b.note.trim());
-  if (b.issue) closeIssue(b.issue, `Recorded as ${e.owner}'s loan ${where}`);
-  return e;
+  const entryId = nextId++;
+  const other = isHead ? head(b.otherAccountId).name : acc(b.otherAccountId).name;
+  if (b.kind === 'lent') {
+    l.owed += n;
+    l.lentThisYear += n;
+    if (!isHead) into(b.otherAccountId, n);
+  } else {
+    l.owed -= n;
+    l.repaidThisYear += n;
+    out(b.otherAccountId, n);
+  }
+  loanLines.unshift({ entryId, date: b.date, accountId: l.accountId, person: l.person, kind: b.kind, amount: money(n), other, memo: b.note });
+  if (!b.issue) return { entryId };
+  setState(b.issue.id, 'fixed', `Fixed with V-${entryId}: ${l.person}'s loan.`, entryId);
+  return { entryId, issueFixed: true, warning: null };
 }
 
 /* ------------------------------------------------------------------ expenses */
 
-const heads: [string, number][] = [
-  ['Salaries', 280_000],
-  ['Rent', 120_000],
-  ['Courier charges', 96_400],
-  ['Utilities', 58_200],
-  ['Packing material', 41_700],
-  ['Fuel and travel', 23_500],
-  ['Other', 23_000],
+const STORES: Record<number, string> = { 1: 'Pansari', 2: 'Organic Kitchen', 3: 'Aansa' };
+const expenseItems: ExpenseItem[] = [
+  { entryId: 4120, code: 'V-4120', date: '2026-12-09', headId: 24, head: 'Utilities', storeId: 1, store: 'Pansari', paidFrom: 'Cash in hand', description: 'Electricity, November', amount: '14600.00', hasReceipt: true },
+  { entryId: 4112, code: 'V-4112', date: '2026-12-08', headId: 26, head: 'Fuel and travel', storeId: null, store: 'Shared', paidFrom: 'Cash in hand', description: 'Fuel for the rider bike', amount: '3500.00', hasReceipt: false },
+  { entryId: 4104, code: 'V-4104', date: '2026-12-07', headId: 22, head: 'Rent', storeId: null, store: 'Shared', paidFrom: 'HBL – Current', description: 'Office rent, December', amount: '120000.00', hasReceipt: true },
+  { entryId: 4099, code: 'V-4099', date: '2026-12-03', headId: 25, head: 'Packing material', storeId: 1, store: 'Pansari', paidFrom: 'Easypaisa', description: 'Boxes and tape', amount: '20000.00', hasReceipt: false },
+  { entryId: 4095, code: 'V-4095', date: '2026-12-01', headId: 21, head: 'Salaries', storeId: null, store: 'Shared', paidFrom: 'HBL – Current', description: 'November salaries', amount: '280000.00', hasReceipt: false },
+  { entryId: 4094, code: 'V-4094', date: '2026-12-01', headId: 23, head: 'Courier charges', storeId: 2, store: 'Organic Kitchen', paidFrom: 'HBL – Current', description: 'Leopards, November', amount: '96400.00', hasReceipt: false },
+  { entryId: 4093, code: 'V-4093', date: '2026-12-01', headId: 24, head: 'Utilities', storeId: 3, store: 'Aansa', paidFrom: 'HBL – Current', description: 'Internet and phones', amount: '48100.00', hasReceipt: false },
 ];
-const expenseLog: (Expense & { storeId: number | null })[] = [
-  { id: 5, what: 'Electricity, November', on: '2026-12-09', store: 'Pansari', storeId: 1, from: 'Cash in hand', amount: money(14_600), receipt: true },
-  { id: 4, what: 'Fuel for the rider bike', on: '2026-12-08', store: 'Shared', storeId: null, from: 'Cash in hand', amount: money(3_500), receipt: false },
-  { id: 3, what: 'Office rent, December', on: '2026-12-07', store: 'Shared', storeId: null, from: 'HBL', amount: money(120_000), receipt: true },
-  { id: 2, what: 'Packing tape, 40 rolls', on: '2026-12-06', store: 'Pansari', storeId: 1, from: 'Easypaisa', amount: money(6_200), receipt: true },
-  { id: 1, what: 'Internet, December', on: '2026-12-05', store: 'Shared', storeId: null, from: 'HBL', amount: money(4_999), receipt: false },
-];
-/** each store's share of the month's spending, for the store chips */
-const storeShare: Record<number, number> = { 1: 0.71, 2: 0.18, 3: 0.11 };
-const STORE: Record<number, string> = { 1: 'Pansari', 2: 'Organic Kitchen', 3: 'Aansa' };
 
-export function expenses(store: number | null): Expenses {
-  const f = store ? (storeShare[store] ?? 1) : 1;
-  const hs = heads.map(([name, amount]) => ({ name, amount: money(Math.round(amount * f)) })).sort((a, b) => num(b.amount) - num(a.amount));
+export function expenses(month: string, store: ExpenseStore): Expenses {
+  const items = expenseItems.filter((i) => i.date.startsWith(month) && (store === null || (store === 'shared' ? i.storeId === null : i.storeId === store)));
+  const byHead = new Map<number, { headId: number; head: string; amount: number }>();
+  const byStore = new Map<number | null, { storeId: number | null; store: string; amount: number }>();
+  for (const i of items) {
+    const h = byHead.get(i.headId) ?? { headId: i.headId, head: i.head, amount: 0 };
+    h.amount += num(i.amount);
+    byHead.set(i.headId, h);
+    const s = byStore.get(i.storeId) ?? { storeId: i.storeId, store: i.store ?? 'Shared', amount: 0 };
+    s.amount += num(i.amount);
+    byStore.set(i.storeId, s);
+  }
   return {
-    month: '2026-12',
-    total: money(hs.reduce((t, h) => t + num(h.amount), 0)),
-    vsLastMonthPct: 7,
-    heads: hs,
-    recent: expenseLog.filter((e) => !store || e.storeId === store).slice(0, 8).map(({ storeId: _s, ...e }) => e),
+    month,
+    total: money(items.reduce((t, i) => t + num(i.amount), 0)),
+    byHead: [...byHead.values()].sort((a, b) => b.amount - a.amount).map((h) => ({ ...h, amount: money(h.amount) })),
+    byStore: [...byStore.values()].map((s) => ({ ...s, amount: money(s.amount) })),
+    items: items.slice(0, 50).map((i) => ({ ...i })),
+    heads: HEADS,
+    payFrom: payFrom(),
+    lenders: lenders.map(({ accountId, person }) => ({ accountId, person })),
   };
 }
 
-function addExpenseRow(head: string, amount: number, on: string, store: string, from: string, what: string, receipt: boolean): Expense {
-  const h = heads.find(([n]) => n === head) ?? heads.find(([n]) => n === 'Other')!;
-  h[1] += amount;
-  const storeId = Number(Object.keys(STORE).find((k) => STORE[Number(k)] === store)) || null;
-  const e = { id: nextId++, what, on, store, storeId, from, amount: money(amount), receipt };
-  expenseLog.unshift(e);
-  const { storeId: _s, ...row } = e;
-  return row;
-}
-
-export function recordExpense(b: RecordExpenseBody): Expense {
-  const amount = num(b.amount);
-  if (!(amount > 0)) throw new ApiError(422, 'VALIDATION', 'Enter the amount.');
-  const store = b.storeId ? (STORE[b.storeId] ?? 'Shared') : 'Shared';
-  const what = b.note.trim() || b.head;
-  if ('accountId' in b.from) {
-    const a = acc(b.from.accountId);
-    if (num(a.balance) < amount) throw new ApiError(422, 'VALIDATION', `${a.name} has only ${rsText(num(a.balance))}.`);
-    move(a.id, -amount);
-    return addExpenseRow(b.head, amount, b.on, store, a.name, what, b.receipt);
+export function recordExpense(b: RecordExpenseBody): RecordExpenseAnswer {
+  const n = needAmount(b.amount);
+  const h = head(b.headId);
+  if ((b.paidFromAccountId === null) === (b.ownerLenderAccountId === null)) refuse('Say who paid: an account or the owner.');
+  const note = b.note.trim().replace(/\s+/g, ' ');
+  if (note.length < 3 || note.length > 300) refuse('Say what it was for (3 to 300 characters).', 'TEXT_TOO_LONG', 422);
+  const entryId = nextId++;
+  let paidFrom: string;
+  if (b.paidFromAccountId !== null) {
+    paidFrom = acc(b.paidFromAccountId).name;
+    out(b.paidFromAccountId, n);
+  } else {
+    const l = lender(b.ownerLenderAccountId!);
+    paidFrom = l.account;
+    l.owed += n;
+    l.lentThisYear += n;
+    loanLines.unshift({ entryId, date: b.date, accountId: l.accountId, person: l.person, kind: 'lent', amount: money(n), other: h.name, memo: note });
   }
-  const o = owners.find((x) => x.id === (b.from as { ownerId: number }).ownerId);
-  if (!o) throw new ApiError(422, 'VALIDATION', 'Choose whose money paid it.');
-  addLoan(o.id, 'lent', amount, b.on, `paid ${b.head} directly`, what);
-  return addExpenseRow(b.head, amount, b.on, store, `${o.name}'s own money`, what, b.receipt);
+  const store = b.storeId === null ? 'Shared' : (STORES[b.storeId] ?? refuse('That store is not in the list.'));
+  expenseItems.unshift({ entryId, code: `V-${entryId}`, date: b.date, headId: h.id, head: h.name, storeId: b.storeId, store, paidFrom, description: note, amount: money(n), hasReceipt: false });
+  return { entryId, documentId: null, warning: null };
 }
 
 /* ------------------------------------------------------------------ salary advances */
 
-const PAY_DAY = '2026-12-10';
-const staff = [
-  { id: 1, name: 'Imran', salary: 40_000, owed: 15_000, last: '2026-12-03' as string | null },
-  { id: 2, name: 'Sawaira', salary: 32_000, owed: 12_000, last: '2026-12-01' as string | null },
-  { id: 3, name: 'Bilal', salary: 28_000, owed: 14_000, last: '2026-12-06' as string | null },
-  { id: 4, name: 'Nadia', salary: 26_000, owed: 5_000, last: '2026-11-25' as string | null },
-  { id: 5, name: 'Asif', salary: 30_000, owed: 0, last: null as string | null },
+type Person = { accountId: number; name: string; salary: number | null; taken: number; owed: number; last: AdvancePerson['lastAdvance'] };
+const people: Person[] = [
+  { accountId: 31, name: 'Imran', salary: 40_000, taken: 15_000, owed: 25_000, last: { entryId: 4102, date: '2026-12-03', amount: '15000.00' } },
+  { accountId: 32, name: 'Sawaira', salary: 32_000, taken: 12_000, owed: 20_000, last: { entryId: 4098, date: '2026-12-01', amount: '12000.00' } },
+  { accountId: 33, name: 'Bilal', salary: 28_000, taken: 14_000, owed: 14_000, last: { entryId: 4108, date: '2026-12-06', amount: '14000.00' } },
+  { accountId: 34, name: 'Nadia', salary: 26_000, taken: 0, owed: 26_000, last: null },
+  { accountId: 35, name: 'Asif', salary: null, taken: 0, owed: 0, last: null },
 ];
-const advanceLog: AdvanceEntry[] = [
-  { id: 4, staffId: 3, name: 'Bilal', on: '2026-12-06', from: 'Cash in hand', reason: 'family need', amount: money(8_000) },
-  { id: 3, staffId: 1, name: 'Imran', on: '2026-12-03', from: 'Easypaisa', reason: null, amount: money(10_000) },
-  { id: 2, staffId: 2, name: 'Sawaira', on: '2026-12-01', from: 'HBL', reason: 'medical', amount: money(12_000) },
-  { id: 1, staffId: 3, name: 'Bilal', on: '2026-11-28', from: 'Cash in hand', reason: null, amount: money(6_000) },
+const person = (id: number) => people.find((p) => p.accountId === id) ?? refuse('That is not an account salaries are booked to.');
+const advanceLines: AdvanceLine[] = [
+  { entryId: 4108, code: 'V-4108', date: '2026-12-06', accountId: 33, name: 'Bilal', amount: '14000.00', countedAgainstSalary: '14000.00', reason: 'Family need', paidFrom: 'Cash in hand' },
+  { entryId: 4102, code: 'V-4102', date: '2026-12-03', accountId: 31, name: 'Imran', amount: '15000.00', countedAgainstSalary: '15000.00', reason: 'Rent', paidFrom: 'Easypaisa' },
+  { entryId: 4098, code: 'V-4098', date: '2026-12-01', accountId: 32, name: 'Sawaira', amount: '12000.00', countedAgainstSalary: '12000.00', reason: 'School fees', paidFrom: 'Cash in hand' },
 ];
 
 export const advances = (): Advances => ({
-  total: money(staff.reduce((t, s) => t + s.owed, 0)),
-  payDay: PAY_DAY,
-  month: 'December',
-  staff: staff.map((s) => ({ id: s.id, name: s.name, salary: money(s.salary), owed: money(s.owed), last: s.last })),
-  recent: advanceLog.slice(0, 8),
+  month: thisMonth(),
+  people: people.map((p) => ({
+    accountId: p.accountId,
+    name: p.name,
+    salary: p.salary === null ? null : money(p.salary),
+    takenThisMonth: money(p.taken),
+    leftThisMonth: p.salary === null ? null : money(p.salary - p.taken),
+    lastAdvance: p.last,
+    owed: money(p.owed),
+  })),
+  recent: structuredClone(advanceLines),
+  payFrom: payFrom(),
 });
 
-export function payAdvance(b: PayAdvanceBody): AdvanceEntry {
-  const amount = num(b.amount);
-  if (!(amount > 0)) throw new ApiError(422, 'VALIDATION', 'Enter the amount.');
-  const s = staff.find((x) => x.id === b.staffId);
-  if (!s) throw new ApiError(422, 'VALIDATION', 'Choose who.');
-  const a = acc(b.accountId);
-  if (num(a.balance) < amount) throw new ApiError(422, 'VALIDATION', `${a.name} has only ${rsText(num(a.balance))}.`);
-  move(a.id, -amount);
-  s.owed += amount;
-  s.last = b.on;
-  const salaries = dues_.find((d) => d.kind === 'salaries');
-  if (salaries) salaries.amount = money(Math.max(0, num(salaries.amount) - amount));
-  const e: AdvanceEntry = { id: nextId++, staffId: s.id, name: s.name, on: b.on, from: a.name, reason: b.reason.trim() || null, amount: money(amount) };
-  advanceLog.unshift(e);
-  return e;
+export function setSalary(accountId: number, salary: string | null): { accountId: number; salary: string | null } {
+  const p = person(accountId);
+  p.salary = salary === null || salary.trim() === '' ? null : needAmount(salary);
+  return { accountId, salary: p.salary === null ? null : money(p.salary) };
+}
+
+export function payAdvance(b: PayAdvanceBody): PayAdvanceAnswer {
+  const n = needAmount(b.amount);
+  const p = person(b.accountId);
+  const reason = b.reason.trim();
+  if (reason.length < 3 || reason.length > 300) refuse('Give a reason (3 to 300 characters).', 'TEXT_TOO_LONG', 422);
+  const from = acc(b.fromAccountId);
+  const entryId = nextId++;
+  const left = p.salary === null ? null : p.salary - p.taken;
+  const warning =
+    p.salary === null ? `No monthly salary is entered for ${p.name}.` : n > (left ?? 0) ? `This is more than what is left of ${p.name}'s salary this month.` : null;
+  out(from.id, n);
+  p.taken += n;
+  p.owed -= n;
+  p.last = { entryId, date: b.date, amount: money(n) };
+  const counted = money(Math.min(n, Math.max(0, left ?? 0)));
+  advanceLines.unshift({ entryId, code: `V-${entryId}`, date: b.date, accountId: p.accountId, name: p.name, amount: money(n), countedAgainstSalary: counted, reason, paidFrom: from.name });
+  return { entryId, countedAgainstSalary: counted, warning };
 }
 
 /* ------------------------------------------------------------------ money issues */
 
-type DemoIssue = IssueRow & { done?: boolean; raised: string; text?: string; history?: IssueDetail['history']; fix?: IssueDetail['ownerLoanFix']; answer?: string | null };
+type DemoIssue = IssuePage;
+const at = (minsAgo: number) => new Date(Date.now() - minsAgo * 60_000).toISOString();
+const issue_ = (i: Omit<DemoIssue, 'answered' | 'entryId' | 'draftEntryId' | 'version' | 'updatedAt' | 'closingNote' | 'createdAt' | 'answer'> & Partial<DemoIssue>): DemoIssue => ({
+  answered: false,
+  entryId: null,
+  draftEntryId: null,
+  version: 1,
+  updatedAt: at(60),
+  closingNote: null,
+  createdAt: at(60 * 24 * 3),
+  answer: null,
+  ...i,
+});
+
 const issueList: DemoIssue[] = [
-  {
-    code: 'B7', tab: 'you', title: 'HBL credit with no voucher', amount: money(25_000), state: 'open', sub: 'From the HBL statement · 02-12 · for you', raised: '2026-12-03',
-    text: 'HBL shows Rs 25,000 coming in on 02-12-2026 (“IBFT M ABBAS”) with nothing in the books for it.',
-    history: [
-      { tone: 'info', text: 'Asked Sawaira: “Was this a customer transfer?”', on: '2026-12-04' },
-      { tone: 'warn', text: 'Sawaira: “No order matches it. It may be an owner’s own deposit.”', on: '2026-12-05' },
-      { tone: 'bad', text: 'Moved to you', on: '2026-12-05' },
+  issue_({
+    id: 7, code: 'B7', title: 'HBL deposit of Rs 25,000 on 02-12 is not in the books', month: '2026-12', amount: '25000.00', source: 'bank', askedOf: 'Kamran', question: 'What is this deposit?', state: 'ready', answered: true,
+    answer: 'My own money from the personal account: a loan to the business.', detail: 'The HBL statement shows a deposit of Rs 25,000 on 02-12-2026 with no voucher for it.', createdBy: 'Bank check',
+    events: [
+      { kind: 'raised', detail: 'Raised by the HBL statement check.', by: null, at: at(60 * 24 * 6) },
+      { kind: 'state', detail: 'Asked Kamran: What is this deposit?', by: 'Owner', at: at(60 * 24 * 5) },
+      { kind: 'answer', detail: 'My own money from the personal account: a loan to the business.', by: 'Kamran', at: at(60 * 24 * 4) },
     ],
-    fix: { amount: money(25_000), accountId: 1, account: 'HBL', on: '2026-12-02' },
-  },
-  { code: 'A1', tab: 'you', title: 'Alfalah statement not given yet', amount: null, state: 'open', sub: 'Bank check · the account cannot be matched without it · for you', raised: '2026-12-01' },
-  { code: 'W2', tab: 'you', title: 'LogiPay wallet shows more than the books', amount: money(2_200), state: 'ready', sub: 'Wallet check · a correcting voucher is ready in the portal', raised: '2026-12-08' },
-  { code: 'B8', tab: 'you', title: 'HBL debit with no voucher', amount: money(12_500), state: 'open', sub: 'From the HBL statement · 04-12 · for you', raised: '2026-12-05' },
-  { code: 'E5', tab: 'you', title: 'Easypaisa transfer to an unknown number', amount: money(8_000), state: 'open', sub: 'From the Easypaisa statement · 05-12 · for you', raised: '2026-12-06' },
-  { code: 'O3', tab: 'you', title: 'Owner loan entry with no note', amount: money(35_000), state: 'open', sub: 'Owner loans · 14-11 · say what it was for', raised: '2026-11-15' },
-  { code: 'D4', tab: 'you', title: 'Glass Jars Co bill posted twice', amount: money(142_500), state: 'ready', sub: 'Dues check · a reversing voucher is ready in the portal', raised: '2026-12-06' },
-  { code: 'L2', tab: 'you', title: 'Leopards paid more than the orders on cheque 77821', amount: money(300), state: 'open', sub: 'Courier check · 1 order · for you', raised: '2026-12-07' },
-  { code: 'T1', tab: 'you', title: 'Withholding tax on the LogiPay wallet not booked', amount: money(9_300), state: 'ready', sub: 'Wallet check · a correcting voucher is ready in the portal', raised: '2026-12-08' },
-  { code: 'E3', tab: 'staff', title: 'Easypaisa differs from its statement', amount: money(1_600), state: 'waiting', sub: 'Asked Sawaira 6 days ago: “Which order was this refund for?”', raised: '2026-12-02' },
-  { code: 'C5', tab: 'staff', title: 'Cash in hand short on the 01-12 count', amount: money(300), state: 'waiting', sub: 'Asked Imran 8 days ago', raised: '2026-12-01' },
-  { code: 'S14', tab: 'sonic', title: 'Sonic deducted more than usual on cheque 004417', amount: money(640), state: 'waiting', sub: 'Asked Sonic 3 days ago · 2 orders', raised: '2026-12-06' },
-  { code: 'H9', tab: 'statement', title: 'HBL September statement page missing', amount: null, state: 'waiting', sub: 'Waiting on the bank statement', raised: '2026-10-05' },
+  }),
+  issue_({
+    id: 4, code: 'D4', title: 'Hamdard bill B-2287 is posted twice', month: '2026-12', amount: '186000.00', source: 'check', askedOf: null, question: null, state: 'open', detail: 'Bill B-2287 for Rs 186,000 is on V-4060 and V-4066.', createdBy: 'Dues check',
+    events: [{ kind: 'raised', detail: 'Raised by the dues check: the same bill number twice.', by: null, at: at(60 * 24 * 2) }],
+  }),
+  issue_({
+    id: 12, code: 'S12', title: 'Sonic paid Rs 2,200 more than the parcels say', month: '2026-11', amount: '2200.00', source: 'sonic', askedOf: null, question: null, state: 'open', detail: 'LogiPay shows Rs 480,400; the books Rs 478,200.', createdBy: 'Courier check',
+    events: [{ kind: 'raised', detail: 'Raised by the LogiPay check.', by: null, at: at(60 * 30) }],
+  }),
+  issue_({
+    id: 15, code: 'S15', title: '3 Sonic parcels delivered but not paid after 20 days', month: '2026-11', amount: '7340.00', source: 'sonic', askedOf: 'Sonic', question: 'Please confirm the payment for PS-118102, PS-118131 and PS-118140.', state: 'waiting', detail: null, createdBy: 'Courier check',
+    events: [{ kind: 'raised', detail: 'Raised by the courier check.', by: null, at: at(60 * 24 * 4) }],
+  }),
+  issue_({
+    id: 21, code: 'B21', title: 'Alfalah statement for November is missing', month: '2026-11', amount: null, source: 'bank', askedOf: 'Sawaira', question: 'Can you download the November statement?', state: 'waiting', detail: null, createdBy: 'Owner',
+    events: [{ kind: 'raised', detail: 'Raised by hand.', by: 'Owner', at: at(60 * 24 * 7) }],
+  }),
+  issue_({
+    id: 23, code: 'C23', title: 'Cash in hand was Rs 1,500 short on 06-12', month: '2026-12', amount: '-1500.00', source: 'check', askedOf: 'Imran', question: 'Where did the Rs 1,500 go?', state: 'waiting', detail: null, createdBy: 'Cash count',
+    events: [{ kind: 'raised', detail: 'Raised by the cash count of 06-12-2026.', by: null, at: at(60 * 24 * 3) }],
+  }),
 ];
-/** the issues behind the tabs' counts that the sample does not list one by one */
-const unlisted: Record<IssueTab, number> = { you: 0, staff: 10, sonic: 5, statement: 3 };
+const issueRow = (id: number) => issueList.find((i) => i.id === id) ?? refuse('That issue is not there.', 'LINE_NOT_FOUND', 404);
+const TODO_STATES = ['open', 'waiting', 'ready'];
+const inFilter = (i: IssueRow, f: IssueFilter) =>
+  TODO_STATES.includes(i.state) &&
+  (f === 'all' || (f === 'me' && (i.state === 'open' || i.state === 'ready')) || (f === 'staff' && i.state === 'waiting') || (f === 'courier' && i.source === 'sonic') || (f === 'statement' && i.source === 'bank'));
+const counts = (): IssueCounts => ({
+  me: issueList.filter((i) => inFilter(i, 'me')).length,
+  staff: issueList.filter((i) => inFilter(i, 'staff')).length,
+  courier: issueList.filter((i) => inFilter(i, 'courier')).length,
+  statement: issueList.filter((i) => inFilter(i, 'statement')).length,
+  all: issueList.filter((i) => inFilter(i, 'all')).length,
+});
+const rowOf = ({ detail: _d, answer: _a, closingNote: _c, createdBy: _b, createdAt: _t, events: _e, ...row }: DemoIssue): IssueRow => row;
 
-export function issues(): IssueList {
-  const rows = issueList.filter((i) => !i.done);
-  const c = (t: IssueTab) => rows.filter((r) => r.tab === t).length + unlisted[t];
-  const counts = { you: c('you'), staff: c('staff'), sonic: c('sonic'), statement: c('statement'), all: 0 };
-  counts.all = counts.you + counts.staff + counts.sonic + counts.statement;
-  return { counts, rows: rows.map(({ code, tab, title, amount, state, sub }) => ({ code, tab, title, amount, state, sub })) };
+export const issues = (filter: IssueFilter): IssueList => ({
+  rows: issueList.filter((i) => inFilter(i, filter)).map(rowOf),
+  counts: counts(),
+  people: ['Imran', 'Kamran', 'Sawaira', 'Sonic'],
+});
+export const issue = (id: number): IssuePage => structuredClone(issueRow(id));
+
+function touch(i: DemoIssue, kind: IssuePage['events'][number]['kind'], detail: string): VersionAnswer {
+  i.version += 1;
+  i.updatedAt = now();
+  i.events.push({ kind, detail, by: 'Owner', at: i.updatedAt });
+  return { version: i.version };
 }
-
-const ASKABLE = ['Sawaira', 'Imran', 'Bilal', 'Sonic'];
-
-export function issue(code: string): IssueDetail {
-  const i = issueList.find((x) => x.code === code);
-  if (!i) throw new ApiError(404, 'NOT_FOUND', 'There is no such money issue.');
-  const { done: _d, raised, text, history, fix, answer, ...row } = i;
-  return {
-    ...row,
-    raised,
-    month: i.code === 'O3' ? '2026-11' : '2026-12',
-    text: text ?? `${i.sub.replace(/ · for you$/, '')}.`,
-    history: history ?? [],
-    ownerLoanFix: i.done ? null : (fix ?? null),
-    askable: ASKABLE,
-    answer: answer ?? null,
-  };
+function setState(id: number, state: IssueRow['state'], why: string, entryId: number | null = null): VersionAnswer {
+  const i = issueRow(id);
+  i.state = state;
+  if (entryId) i.entryId = entryId;
+  if (state === 'not_issue') i.closingNote = why;
+  return touch(i, state === 'fixed' ? 'fixed' : 'state', why);
 }
-
-function closeIssue(code: string, why: string) {
-  const i = issueList.find((x) => x.code === code);
-  if (!i) return;
-  i.done = true;
-  i.history = [...(i.history ?? []), { tone: 'ok', text: why, on: new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10) }];
-  if (code === 'O3') closeChecks();
+export function answerIssue(id: number, answer: string): VersionAnswer {
+  const i = issueRow(id);
+  i.answer = answer;
+  i.answered = true;
+  if (i.state === 'open' || i.state === 'waiting') i.state = 'ready';
+  return touch(i, 'answer', answer);
 }
-
-const today = () => new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
-
-export function answerIssue(code: string, text: string): IssueDetail {
-  const i = issueList.find((x) => x.code === code);
-  if (!i) throw new ApiError(404, 'NOT_FOUND', 'There is no such money issue.');
-  if (text.trim().length < 3) throw new ApiError(422, 'VALIDATION', 'Write at least 3 characters.');
-  i.answer = text.trim();
-  i.history = [...(i.history ?? []), { tone: 'info', text: `You: “${text.trim()}”`, on: today() }];
-  return issue(code);
-}
-
-export function askAboutIssue(code: string, who: string, text: string): IssueDetail {
-  const i = issueList.find((x) => x.code === code);
-  if (!i) throw new ApiError(404, 'NOT_FOUND', 'There is no such money issue.');
-  i.history = [...(i.history ?? []), { tone: 'info', text: `Asked ${who}${text.trim() ? `: “${text.trim()}”` : ''}`, on: today() }];
+export function askAboutIssue(id: number, askedOf: string, question: string): VersionAnswer {
+  const i = issueRow(id);
+  i.askedOf = askedOf;
+  i.question = question;
   i.state = 'waiting';
-  i.tab = who === 'Sonic' ? 'sonic' : 'staff';
-  i.sub = `Asked ${who} today`;
-  return issue(code);
+  return touch(i, 'state', `Asked ${askedOf}: ${question}`);
 }
-
-export function dismissIssue(code: string, note: string): IssueDetail {
-  if (note.trim().length < 3) throw new ApiError(422, 'VALIDATION', 'Say why it is not an issue (3 characters or more).');
-  closeIssue(code, `Not an issue: ${note.trim()}`);
-  return issue(code);
+export function dismissIssue(id: number, note: string): VersionAnswer {
+  return setState(id, 'not_issue', note);
 }
 
 /* ------------------------------------------------------------------ closing a month */
 
-const close: MonthClose = {
-  month: '2026-11',
-  label: 'November 2026',
-  closed: false,
-  checks: [
-    { label: 'October 2026 is closed', sub: 'closed 10-11 by you', state: 'ok' },
-    { label: 'Bank Alfalah November statement not in', sub: 'Issue A1 · HBL, Easypaisa and LogiPay are in up to 30-11', state: 'stop' },
-    { label: 'No draft vouchers dated in November', sub: 'all posted', state: 'ok' },
-    { label: '1 courier payment not confirmed', sub: 'Leopards Rs 132,450, due 30-11 · 13 of 14 received', state: 'warn' },
-    { label: '1 November money issue still to do', sub: 'O3: you can close over it', state: 'warn' },
-  ],
+const months = new Map<string, { closed: boolean; version: number; statementIn: boolean }>();
+const monthState = (m: string) => {
+  if (!months.has(m)) months.set(m, { closed: m < lastMonth(), version: 3, statementIn: false });
+  return months.get(m)!;
 };
-function closeChecks() {
-  const c = close.checks[4];
-  if (c) Object.assign(c, { label: 'No November money issues left', sub: 'all done', state: 'ok' });
+
+export function month(m: string): MonthCheck {
+  const s = monthState(m);
+  const ended = m < thisMonth();
+  const open = issueList.filter((i) => i.month === m && TODO_STATES.includes(i.state)).length;
+  const missing = s.statementIn || s.closed ? [] : ['Bank Alfalah'];
+  const blockers = s.closed
+    ? []
+    : [
+        ...(ended ? [] : ['The month has not ended yet.']),
+        ...(open ? [`${open} money ${open === 1 ? 'issue is' : 'issues are'} still open.`] : []),
+        ...missing.map((a) => `${a} has no statement to the month's last booked day.`),
+      ];
+  return { month: m, closed: s.closed, version: s.version, ended, earlierOpen: [], drafts: 0, openIssues: open, missingStatements: missing, blockers, canCloseWithReason: ended && blockers.length > 0 };
 }
 
-export const monthClose = (): MonthClose => structuredClone(close);
-
-export function closeMonth(month: string, reason: string): MonthClose {
-  if (month !== close.month) throw new ApiError(404, 'NOT_FOUND', 'That month is not waiting to close.');
-  if (close.checks.some((c) => c.state === 'stop')) throw new ApiError(409, 'MONTH_BLOCKED', 'November cannot close until the Bank Alfalah statement is in and matched.');
-  if (reason.trim().length < 5) throw new ApiError(422, 'VALIDATION', 'Give a reason of at least 5 characters.');
-  close.closed = true;
-  return monthClose();
+export function closeMonth(m: string, reason: string | null): VersionAnswer {
+  const c = month(m);
+  if (c.closed) refuse('This month is closed already.');
+  if (c.blockers.length && !(c.canCloseWithReason && reason && reason.trim().length >= 5)) refuse(c.blockers.join(' '));
+  const s = monthState(m);
+  s.closed = true;
+  s.version += 1;
+  return { version: s.version };
+}
+export function reopenMonth(m: string): VersionAnswer {
+  const s = monthState(m);
+  if (!s.closed) refuse('This month is open.');
+  s.closed = false;
+  s.version += 1;
+  return { version: s.version };
 }
 
 /* ------------------------------------------------------------------ dues */
 
-const dues_: Due[] = [
-  { id: 2287, name: 'Glass Jars Co', ref: 'B-2287', sub: 'may be posted twice (issue D4): check before paying', due: '2026-12-05', amount: money(142_500), group: 'overdue', kind: 'bill', duplicateIssue: 'D4' },
-  { id: 9001, name: 'Staff salaries, December (part)', ref: null, sub: 'Rs 46,000 advances taken off', due: '2026-12-10', amount: money(110_000), group: 'week', kind: 'salaries', duplicateIssue: null },
-  { id: 2291, name: 'Hamdard Herbal', ref: 'B-2291', sub: 'supplier', due: '2026-12-11', amount: money(186_000), group: 'week', kind: 'bill', duplicateIssue: null },
-  { id: 9002, name: 'Office rent, January', ref: null, sub: 'recurring bill', due: '2026-12-15', amount: money(120_000), group: 'next', kind: 'recurring', duplicateIssue: null },
-  { id: 9003, name: 'K-Electric', ref: null, sub: 'recurring bill', due: '2026-12-17', amount: money(18_000), group: 'next', kind: 'recurring', duplicateIssue: null },
+const due = (d: Omit<Due, 'entryId' | 'date' | 'adjustAccount' | 'settled' | 'state' | 'fromOldSystem' | 'version' | 'issues'> & Partial<Due>): Due => ({
+  entryId: d.id > 0 ? d.id + 4000 : null,
+  date: '2026-11-25',
+  adjustAccount: null,
+  settled: '0.00',
+  state: 'to_settle',
+  fromOldSystem: false,
+  version: 1,
+  issues: [],
+  ...d,
+});
+const duesList: Due[] = [
+  due({ id: 60, code: 'V-4060', direction: 'pay', typeName: 'Bill Voucher', name: 'Hamdard – B-2287', payBy: '2026-12-04', account: { id: 41, name: 'Payable – Hamdard' }, person: 'Hamdard', amount: '186000.00', left: '186000.00', bucket: 'overdue', issues: [{ id: 4, title: 'Hamdard bill B-2287 is posted twice' }] }),
+  due({ id: 72, code: 'V-4072', direction: 'pay', typeName: 'Salary Voucher', name: 'December salaries', payBy: '2026-12-10', account: { id: 42, name: 'Salaries payable' }, person: null, amount: '110000.00', left: '110000.00', bucket: 'this_week' }),
+  due({ id: 75, code: 'V-4075', direction: 'pay', typeName: 'Bill Voucher', name: 'K-Electric, November', payBy: '2026-12-12', account: { id: 43, name: 'Payable – K-Electric' }, person: 'K-Electric', amount: '18000.00', left: '18000.00', bucket: 'this_week' }),
+  due({ id: -12, code: 'BILL-12', direction: 'pay', typeName: 'Supplier bill', name: 'Organic Farms – OF-118', payBy: '2026-12-16', account: { id: 44, name: 'Payable – Organic Farms' }, person: 'Organic Farms', amount: '64500.00', left: '64500.00', bucket: 'next_week', billId: 12 }),
+  due({ id: 80, code: 'V-4080', direction: 'pay', typeName: 'Bill Voucher', name: 'Office rent, January', payBy: '2027-01-05', account: { id: 45, name: 'Payable – Landlord' }, person: 'Landlord', amount: '120000.00', left: '120000.00', bucket: 'later' }),
+  due({ id: 81, code: null, direction: 'pay', typeName: 'Recurring payment', name: 'Internet', payBy: null, account: { id: 46, name: 'Payable – PTCL' }, person: 'PTCL', amount: '6500.00', left: '6500.00', bucket: 'no_date' }),
+  due({ id: 90, code: 'V-4090', direction: 'receive', typeName: 'Sales Voucher', name: 'Wholesale order – Al-Fatah', payBy: '2026-12-01', account: { id: 51, name: 'Receivable – Al-Fatah' }, person: 'Al-Fatah', amount: '92000.00', left: '92000.00', bucket: 'overdue' }),
+  due({ id: 91, code: 'V-4091', direction: 'receive', typeName: 'Sales Voucher', name: 'Corporate gifts – Hashoo', payBy: '2026-12-11', account: { id: 52, name: 'Receivable – Hashoo' }, person: 'Hashoo', amount: '54000.00', settled: '20000.00', left: '34000.00', state: 'part', bucket: 'this_week' }),
 ];
 
-const dueThisWeek = () => dues_.filter((d) => d.group !== 'next').reduce((t, d) => t + num(d.amount), 0);
-
-export function dues(): Dues {
-  const salaries = dues_.find((d) => d.kind === 'salaries');
-  if (salaries) salaries.sub = `${rsText(staff.reduce((t, s) => t + s.owed, 0))} advances taken off`;
-  return {
-    dueThisWeek: money(dueThisWeek()),
-    overdue: dues_.filter((d) => d.group === 'overdue').length,
-    duplicates: dues_.filter((d) => d.duplicateIssue && !issueList.find((i) => i.code === d.duplicateIssue)?.done).length,
-    cashAndBank: money(cashAndBank()),
-    toPay: dues_.map((d) => ({ ...d })),
-    toReceive: [
-      { id: 1, name: 'Leopards · 16–30 Nov parcels', sub: 'was due 30-11 · courier payment', amount: money(132_450), group: 'overdue', courierPaymentId: 40 },
-      { id: 2, name: 'Sonic · 16–30 Nov parcels', sub: 'was due 01-12 · courier payment', amount: money(486_200), group: 'overdue', courierPaymentId: 41 },
-      { id: 3, name: 'Sonic LogiPay wallet', sub: 'pay out to HBL · read 15:05', amount: money(480_400), group: 'ready', courierPaymentId: null },
-    ],
-    walletReady: money(480_400),
-  };
+export function dues(direction: DueDirection): Dues {
+  const rows = duesList.filter((d) => d.direction === direction && num(d.left) > 0);
+  const totals = Object.fromEntries((['overdue', 'this_week', 'next_week', 'later', 'no_date'] as DueBucket[]).map((b) => [b, money(rows.filter((d) => d.bucket === b).reduce((t, d) => t + num(d.left), 0))])) as Dues['totals'];
+  return { rows: structuredClone(rows), totals, payFrom: payFrom() };
 }
 
-export function payDue(id: number, b: PayDueBody): Due | null {
-  const i = dues_.findIndex((d) => d.id === id);
-  const d = dues_[i];
-  if (!d) throw new ApiError(404, 'NOT_FOUND', 'That due is no longer open.');
-  if (d.duplicateIssue && !issueList.find((x) => x.code === d.duplicateIssue)?.done) throw new ApiError(409, 'MAY_BE_DUPLICATE', `This bill may be posted twice (issue ${d.duplicateIssue}). Check it before paying.`);
-  const amount = num(b.amount);
-  if (!(amount > 0)) throw new ApiError(422, 'VALIDATION', 'Enter the amount.');
-  if (amount > num(d.amount)) throw new ApiError(422, 'VALIDATION', `Only ${rsText(num(d.amount))} is left to pay.`);
-  const a = acc(b.accountId);
-  if (num(a.balance) < amount) throw new ApiError(422, 'VALIDATION', `${a.name} has only ${rsText(num(a.balance))}.`);
-  move(a.id, -amount);
-  d.amount = money(num(d.amount) - amount);
-  if (num(d.amount) === 0) {
-    dues_.splice(i, 1);
-    return null;
-  }
-  return { ...d };
+export function payDue(id: number, b: PayDueBody): { entryId: number; version: number } {
+  if (id < 0) refuse('A supplier bill is paid in the portal (Purchasing › Bills).');
+  const d = duesList.find((x) => x.id === id) ?? refuse('That due is not there.', 'LINE_NOT_FOUND', 404);
+  if (d.version !== b.version) refuse('Someone changed this due. Look again.', 'VERSION_CONFLICT');
+  const n = needAmount(b.amount);
+  if (n > num(d.left)) refuse('That is more than is left to settle.', 'INVALID_AMOUNT', 422);
+  if (d.direction === 'pay') out(b.accountId, n);
+  else into(b.accountId, n);
+  d.settled = money(num(d.settled) + n);
+  d.left = money(num(d.left) - n);
+  d.state = num(d.left) === 0 ? 'settled' : 'part';
+  d.version += 1;
+  return { entryId: nextId++, version: d.version };
 }
 
 /* ------------------------------------------------------------------ cash count */
 
-const boxes = [
-  { id: 3, name: 'Cash in hand', books: 0, lastCounted: { on: '2026-12-08', matched: true } as { on: string; matched: boolean } | null },
-  { id: 4, name: 'Rider float', books: 12_000, lastCounted: { on: '2026-12-07', matched: true } as { on: string; matched: boolean } | null },
-  { id: 5, name: 'Shop till', books: 25_000, lastCounted: null as { on: string; matched: boolean } | null },
+const countLog: (CashCountRow & { accountId: number })[] = [
+  { id: 301, accountId: 3, countedOn: '2026-12-06', counted: '178500.00', book: '180000.00', difference: '-1500.00', countedBy: 'Imran', note: null, issueId: 23 },
+  { id: 296, accountId: 3, countedOn: '2026-11-30', counted: '165000.00', book: '165000.00', difference: '0.00', countedBy: 'Imran', note: null, issueId: null },
+  { id: 290, accountId: 4, countedOn: '2026-11-29', counted: '12000.00', book: '12000.00', difference: '0.00', countedBy: 'Bilal', note: null, issueId: null },
 ];
-const counts: CashCountEntry[] = [
-  { id: 2, boxId: 3, on: '2026-12-08', by: 'you', amount: money(194_600), diff: money(0), issue: null },
-  { id: 1, boxId: 3, on: '2026-12-01', by: 'Imran', amount: money(151_200), diff: money(-300), issue: 'C5' },
-];
-const boxBooks = (b: (typeof boxes)[number]) => (b.id === 3 ? num(acc(3).balance) : b.books);
+const cashFirst = () => [...accs].sort((a, b) => Number(!/cash/i.test(a.name)) - Number(!/cash/i.test(b.name)));
 
-export const cashCount = (): CashCount => ({
-  at: new Date().toISOString(),
-  boxes: boxes.map((b) => ({ id: b.id, name: b.name, books: money(boxBooks(b)), lastCounted: b.lastCounted })),
-  recent: counts.slice(0, 6),
-});
-
-export function saveCashCount(boxId: number, counted: string, note: string): CashCountEntry {
-  const b = boxes.find((x) => x.id === boxId);
-  if (!b) throw new ApiError(404, 'NOT_FOUND', 'No such cash box.');
-  const n = num(counted);
-  if (!(n >= 0)) throw new ApiError(422, 'VALIDATION', 'Enter what you counted.');
-  const diff = n - boxBooks(b);
-  let code: string | null = null;
-  if (diff) {
-    code = `C${issueList.filter((i) => i.code.startsWith('C')).length + 5}`;
-    issueList.push({
-      code, tab: 'you', title: `${b.name} ${diff < 0 ? 'short' : 'over'} on the ${dm(today())} count`, amount: money(Math.abs(diff)), state: 'open',
-      sub: `Cash count · ${dm(today())}${note.trim() ? ` · ${note.trim()}` : ''}`, raised: today(),
-    });
-  }
-  b.lastCounted = { on: today(), matched: !diff };
-  const e: CashCountEntry = { id: nextId++, boxId, on: today(), by: 'you', amount: money(n), diff: money(diff), issue: code };
-  counts.unshift(e);
-  return e;
-}
-
-/* ------------------------------------------------------------------ cash position and the to-do */
-
-const WALLET_BOOKS = 478_200;
-const WALLET = 480_400;
-
-export function cashPosition(): CashPosition {
-  const cb = cashAndBank();
-  const w2 = issueList.find((i) => i.code === 'W2');
+export function cashCount(account?: number): CashCount {
+  const a = account ? acc(account) : (cashFirst()[0] ?? refuse('No account is set up to pay from.'));
   return {
-    asOf: new Date().toISOString(),
-    total: money(cb + WALLET),
-    cashAndBank: money(cb),
-    accounts: accs.map((a) => ({
-      id: a.id,
-      name: a.name,
-      kind: a.kind,
-      balance: a.balance,
-      sub: a.kind === 'cash' ? cashLine() : `opened ${rsText(a.opened)}`,
-      in: money(a.in),
-      out: money(a.out),
-    })),
-    wallet: {
-      name: 'Sonic LogiPay wallet',
-      readAt: '2026-12-09T10:05:00Z',
-      available: money(WALLET),
-      toSettle: { amount: money(612_300), parcels: 281 },
-      processing: { amount: money(245_900), parcels: 118 },
-      toCome: { amount: money(1_030_000), parcels: 466 },
-      books: money(w2?.done ? WALLET : WALLET_BOOKS),
-      issue: w2?.done ? null : 'W2',
-      lastSevenDays: { settled: money(1_624_000), paidOut: money(1_400_000), paidOutTo: 'HBL', charges: money(41_800), tax: money(9_300) },
-    },
-    dueThisWeek: money(dueThisWeek()),
-    firstShortDay: null,
+    account: { id: a.id, name: a.name },
+    accounts: cashFirst().map(({ id, name }) => ({ id, name })),
+    balance: money(closing(a)),
+    counts: countLog.filter((c) => c.accountId === a.id).slice(0, 20).map(({ accountId: _a, ...c }) => c),
   };
 }
 
-function cashLine(): string {
-  const b = boxes[0]!;
-  if (!b.lastCounted) return 'not counted yet';
-  return `counted ${dm(b.lastCounted.on)} · ${b.lastCounted.matched ? 'matches the books' : 'differs from the books'}`;
+export function saveCashCount(b: CashCountBody): CashCountRow {
+  const a = acc(b.accountId);
+  const counted = Number(b.counted.replace(/,/g, ''));
+  if (!Number.isFinite(counted) || counted < 0) refuse('Enter what you counted.', 'INVALID_AMOUNT', 422);
+  if (b.countedOn > today()) refuse('That day has not come yet.');
+  const book = closing(a);
+  const diff = counted - book;
+  let issueId: number | null = null;
+  if (diff !== 0) {
+    issueId = nextId++;
+    const word = diff < 0 ? 'short' : 'over';
+    issueList.unshift(
+      issue_({ id: issueId, code: `C${issueId}`, title: `${a.name} was Rs ${Math.abs(diff).toLocaleString('en-US')} ${word} on ${b.countedOn.slice(8, 10)}-${b.countedOn.slice(5, 7)}`, month: b.countedOn.slice(0, 7), amount: money(diff), source: 'check', askedOf: null, question: null, state: 'open', detail: b.note ?? null, createdBy: 'Cash count', events: [{ kind: 'raised', detail: `Raised by the cash count of ${b.countedOn}.`, by: null, at: now() }] }),
+    );
+  }
+  const row = { id: nextId++, accountId: a.id, countedOn: b.countedOn, counted: money(counted), book: money(book), difference: money(diff), countedBy: b.countedBy ?? null, note: b.note ?? null, issueId };
+  countLog.unshift(row);
+  const { accountId: _a, ...answer } = row;
+  return answer;
 }
 
+/* ------------------------------------------------------------------ the money to-do */
+
 export function todo(): MoneyTodo {
-  const iss = issues();
-  const d = dues();
-  const thisWeek = d.toPay.filter((x) => x.group !== 'next');
-  const cash = boxes[0]!;
-  const days = cash.lastCounted ? Math.round((Date.parse(today()) - Date.parse(cash.lastCounted.on)) / 86_400_000) : 99;
-  const w2 = issueList.find((i) => i.code === 'W2' && !i.done);
+  const pay = duesList.filter((d) => d.direction === 'pay' && num(d.left) > 0);
+  const sum = (ds: Due[]) => money(ds.reduce((t, d) => t + num(d.left), 0));
+  const overdue = pay.filter((d) => d.bucket === 'overdue');
+  const week = pay.filter((d) => d.bucket === 'this_week');
+  const m = month(lastMonth());
   return {
-    count: iss.counts.you + (close.closed ? 0 : 1) + thisWeek.length + (days > 0 ? 1 : 0),
-    close: { month: close.month, label: close.label, blocked: close.closed ? null : close.checks.some((c) => c.state === 'stop') ? 'Waiting for the Bank Alfalah statement (A1)' : null },
-    issues: iss.counts,
-    dues: {
-      count: thisWeek.length,
-      bills: money(thisWeek.filter((x) => x.kind !== 'salaries').reduce((t, x) => t + num(x.amount), 0)),
-      salaries: money(thisWeek.filter((x) => x.kind === 'salaries').reduce((t, x) => t + num(x.amount), 0)),
-      total: d.dueThisWeek,
-      overdue: d.overdue,
-      duplicates: d.duplicates,
-    },
-    courierPayments: { count: 2, amount: money(618_650), couriers: ['Sonic', 'Leopards'] },
-    wallet: w2 ? { diff: money(2_200), issue: 'W2' } : null,
-    cash: { books: acc(3).balance, lastCounted: cash.lastCounted?.on ?? null, days },
-    month: { netProfit: money(410_000), recordedPct: 72, expenses: expenses(null).total, expensesVsLastPct: 7, owedToOwners: ownerLoans().total },
+    issues: counts(),
+    monthClose: m.closed ? null : { month: m.month, blockers: m.blockers },
+    dues: { overdue: overdue.length, overdueAmount: sum(overdue), thisWeek: week.length, thisWeekAmount: sum(week), noDate: pay.filter((d) => d.bucket === 'no_date').length },
+    cashCounts: accs
+      .filter((a) => /cash/i.test(a.name))
+      .map((a) => {
+        const last = countLog.find((c) => c.accountId === a.id)?.countedOn ?? null;
+        return { accountId: a.id, name: a.name, lastCountedOn: last, daysAgo: last ? Math.round((Date.parse(today()) - Date.parse(last)) / 86_400_000) : null };
+      }),
   };
 }
