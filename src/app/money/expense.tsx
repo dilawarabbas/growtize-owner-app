@@ -30,7 +30,8 @@ export default function RecordExpenseScreen() {
 function Form({ d, cash }: { d: Expenses; cash: Cash | undefined }) {
   const qc = useQueryClient();
   const [amount, setAmount] = useState('');
-  const [head, setHead] = useState<number>(d.heads[0]?.id ?? 0);
+  /** No head picked at first: the first one Growtize lists ("Products sold (at cost)") is never a sensible default. */
+  const [head, setHead] = useState<number>(0);
   const [from, setFrom] = useState<number>(d.payFrom.find((a) => /cash/i.test(a.name))?.id ?? d.payFrom[0]?.id ?? 0);
   const [store, setStore] = useState<number>(STORES[0].id);
   const day = useDay();
@@ -74,7 +75,7 @@ function Form({ d, cash }: { d: Expenses; cash: Cash | undefined }) {
   return (
     <Stack gap={16}>
       <AmountField value={amount} onChange={setAmount} help={amount ? amountProblem : undefined} helpTone={amountProblem ? 'bad' : undefined} />
-      <ChoiceChips label="What for" items={d.heads.map((h) => ({ key: h.id, label: h.name }))} value={head} onChange={setHead} />
+      <ChoiceChips label="What for" items={d.heads.map((h) => ({ key: h.id, label: h.name }))} value={head || null} onChange={setHead} />
       <ChoiceChips
         label="Paid from"
         items={fromItems}

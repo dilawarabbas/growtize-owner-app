@@ -1,4 +1,4 @@
-import { Image, View } from 'react-native';
+import { Image, Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { getToday } from '@/api/owner';
@@ -71,21 +71,27 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
             <Legend items={[{ label: 'Today', color: colors.accent }, { label: 'Last week', color: colors.chartPrev }]} />
           </Row>
         </Stack>
-        {target ? (
-          <>
-            <Divider />
-            <Stack gap={8}>
-              <Row between>
-                <T v="sm">Month to date <T v="sm" b num>{rsShort(s.month.sales)}</T></T>
-                <T v="sm" muted num>{`target ${rsShort(target)}`}</T>
-              </Row>
+        <Divider />
+        <Stack gap={8}>
+          <Row between>
+            <T v="sm">Month to date <T v="sm" b num>{rsShort(s.month.sales)}</T></T>
+            {target ? (
+              <T v="sm" muted num>{`target ${rsShort(target)}`}</T>
+            ) : (
+              <Pressable accessibilityRole="link" onPress={() => router.push('/me/targets')} hitSlop={8}>
+                <T v="sm" b color={colors.accentDark}>Set a target</T>
+              </Pressable>
+            )}
+          </Row>
+          {target ? (
+            <>
               <Bar value={toNumber(s.month.sales) / target} marker={toNumber(s.month.paceTarget) / target} />
               <T v="xs" b tone={behind > 0 ? 'warn' : 'ok'}>
                 {behind > 0 ? `${rsShort(behind)} behind pace · ${rsShort(s.month.neededPerDay)} needed a day` : 'On pace for the target'}
               </T>
-            </Stack>
-          </>
-        ) : null}
+            </>
+          ) : null}
+        </Stack>
       </Card>
 
       <Card kind="mint" onPress={() => router.push('/(tabs)/approvals')} label={`${d.approvals.count} approvals waiting`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>

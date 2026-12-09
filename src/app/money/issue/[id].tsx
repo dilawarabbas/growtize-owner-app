@@ -50,6 +50,8 @@ function Body({ d }: { d: IssuePage }) {
   const err = send.error ?? ask.error ?? dismiss.error;
   const busy = send.isPending || ask.isPending || dismiss.isPending;
   const amount = toNumber(d.amount);
+  /** Money in the bank with no voucher may be an owner's deposit; wallet, courier and count issues never are. */
+  const loanFix = d.source === 'bank' && amount > 0;
   const n = text.trim().length;
 
   return (
@@ -81,7 +83,7 @@ function Body({ d }: { d: IssuePage }) {
 
       {open ? (
         <>
-          {amount > 0 ? (
+          {loanFix ? (
             <Card kind="mint" style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               <Stack gap={2} style={{ flex: 1 }}>
                 <T v="sm" b>{"It was an owner's money"}</T>

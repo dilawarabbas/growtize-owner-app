@@ -25,16 +25,17 @@ export default function RecordLoanScreen() {
   const cash = useQuery({ queryKey: ['money', 'cash'], queryFn: () => getCash() });
   return (
     <Screen white header={<AppBar title={p.kind === 'repaid' ? 'Record a repayment' : 'Record a loan'} sub="Owner loans" />}>
-      {loans.isPending ? <Loading /> : null}
-      {loans.error ? <ErrorState error={loans.error} onRetry={() => loans.refetch()} /> : null}
-      {loans.data ? <Form p={p} d={loans.data} cash={cash.data} /> : null}
+      {loans.isPending || cash.isPending ? <Loading /> : null}
+      {loans.error ? <ErrorState error={loans.error} onRetry={() => loans.refetch()} /> : cash.error ? <ErrorState error={cash.error} onRetry={() => cash.refetch()} /> : null}
+      {loans.data && cash.data ? <Form p={p} d={loans.data} cash={cash.data} /> : null}
     </Screen>
   );
 }
 
-function Form({ p, d, cash }: { p: Params; d: OwnerLoans; cash: Cash | undefined }) {
+function Form({ p, d, cash }: { p: Params; d: OwnerLoans; cash: Cash }) {
   const qc = useQueryClient();
-  const assets = d.accounts.filter((a) => a.kind === 'asset');
+  /** Lent money comes into, and repayments go out of, a cash or bank account (§8.2), never any other asset. */
+  const assets = cash.rows.map((r) => ({ id: r.accountId, name: r.name }));
   const bills = d.accounts.filter((a) => a.kind === 'expense');
   const [kind, setKind] = useState<LoanKind>(p.kind === 'repaid' ? 'repaid' : 'lent');
   const [lenderId, setLender] = useState<number>(d.lenders[0]?.accountId ?? 0);
@@ -48,7 +49,7 @@ function Form({ p, d, cash }: { p: Params; d: OwnerLoans; cash: Cash | undefined
   const person = d.lenders.find((l) => l.accountId === lenderId);
   const name = person?.person || person?.account || 'the person';
   const otherId = where === BILL ? bill : where;
-  const balance = cash?.rows.find((r) => r.accountId === where)?.closing ?? null;
+  const balance = cash.rows.find((r) => r.accountId === where)?.closing ?? null;
   const n = rupees(amount);
   const owed = toNumber(person?.owed);
   const amountHelp =
@@ -71,7 +72,7 @@ function Form({ p, d, cash }: { p: Params; d: OwnerLoans; cash: Cash | undefined
   });
 
   if (save.isSuccess) {
-    const other = d.accounts.find((a) => a.id === otherId)?.name ?? '';
+    const other = (d.accounts.find((a) => a.id === otherId) ?? assets.find((a) => a.id === otherId))?.name ?? '';
     return (
       <DoneCard
         title={`${rs(n)} ${kind === 'lent' ? 'lent' : 'repaid'}`}
