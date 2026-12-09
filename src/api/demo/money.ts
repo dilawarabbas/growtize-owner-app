@@ -27,7 +27,9 @@ import type {
   PayAdvanceAnswer,
   PayAdvanceBody,
   PayDueBody,
+  RecordExpenseAnswer,
   RecordExpenseBody,
+  RecordLoanAnswer,
   RecordLoanBody,
   VersionAnswer,
 } from '../money';
@@ -126,7 +128,7 @@ export const ownerLoans = (): OwnerLoans => ({
   accounts: [...accs.map((a) => ({ id: a.id, name: a.name, group: 'Cash and bank', kind: 'asset' })), ...HEADS.map((h) => ({ ...h, group: 'Expenses', kind: 'expense' }))],
 });
 
-export function recordLoan(b: RecordLoanBody): { entryId: number } {
+export function recordLoan(b: RecordLoanBody): RecordLoanAnswer {
   const n = needAmount(b.amount);
   const l = lender(b.lenderAccountId);
   const isHead = HEADS.some((h) => h.id === b.otherAccountId);
@@ -135,6 +137,7 @@ export function recordLoan(b: RecordLoanBody): { entryId: number } {
   if (b.issue) {
     const i = issueRow(b.issue.id);
     if (i.version !== b.issue.version) refuse('Someone changed this issue. Look again.', 'VERSION_CONFLICT');
+    if (i.state === 'fixed' || i.state === 'not_issue') refuse('This issue is closed already.');
   }
   const entryId = nextId++;
   const other = isHead ? head(b.otherAccountId).name : acc(b.otherAccountId).name;
@@ -148,8 +151,9 @@ export function recordLoan(b: RecordLoanBody): { entryId: number } {
     out(b.otherAccountId, n);
   }
   loanLines.unshift({ entryId, date: b.date, accountId: l.accountId, person: l.person, kind: b.kind, amount: money(n), other, memo: b.note });
-  if (b.issue) setState(b.issue.id, 'fixed', `Fixed with V-${entryId}: ${l.person}'s loan.`, entryId);
-  return { entryId };
+  if (!b.issue) return { entryId };
+  setState(b.issue.id, 'fixed', `Fixed with V-${entryId}: ${l.person}'s loan.`, entryId);
+  return { entryId, issueFixed: true, warning: null };
 }
 
 /* ------------------------------------------------------------------ expenses */
@@ -189,7 +193,7 @@ export function expenses(month: string, store: ExpenseStore): Expenses {
   };
 }
 
-export function recordExpense(b: RecordExpenseBody): { entryId: number; documentId: number | null } {
+export function recordExpense(b: RecordExpenseBody): RecordExpenseAnswer {
   const n = needAmount(b.amount);
   const h = head(b.headId);
   if ((b.paidFromAccountId === null) === (b.ownerLenderAccountId === null)) refuse('Say who paid: an account or the owner.');
@@ -209,7 +213,7 @@ export function recordExpense(b: RecordExpenseBody): { entryId: number; document
   }
   const store = b.storeId === null ? 'Shared' : (STORES[b.storeId] ?? refuse('That store is not in the list.'));
   expenseItems.unshift({ entryId, code: `V-${entryId}`, date: b.date, headId: h.id, head: h.name, storeId: b.storeId, store, paidFrom, description: note, amount: money(n), hasReceipt: false });
-  return { entryId, documentId: null };
+  return { entryId, documentId: null, warning: null };
 }
 
 /* ------------------------------------------------------------------ salary advances */

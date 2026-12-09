@@ -35,5 +35,6 @@ server (never in this repo); only FCM tokens get pushes. `GET /health` shows the
 `src/api/money.ts` copy Growtize's code at 41f5de08 where it differs from §8's prose (lenders carry `person`;
 answer/ask/dismiss/close/reopen answer only `{version}`; dues pay answers `{entryId, version}`). Loans, expenses,
 advances and dues pay send one `key` per tap; the posts marked **F** ask for the fingerprint. Supplier bills (id < 0) are
-paid in the portal. The expense receipt is not sent from the app yet: Growtize uploads it after posting, so a failed
-upload would free the key and a retry could post twice (reported to Growtize; attach receipts in the portal for now).
+paid in the portal. Growtize checks a loan's issue and an expense's receipt before posting; a failure after the posting
+answers with `warning` (`issueFixed: false` / `documentId: null`), which the app shows (change 42, growtize-node#190).
+The app does not send receipts yet (no photo picker in this build); attach them in the portal.

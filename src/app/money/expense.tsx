@@ -67,7 +67,7 @@ function Form({ d, cash }: { d: Expenses; cash: Cash | undefined }) {
     const headName = d.heads.find((h) => h.id === head)?.name ?? '';
     const storeName = store === SHARED ? 'Shared' : (STORES.find((s) => s.id === store)?.name ?? '');
     const who = lender ? `${lender.person}'s own money` : (d.payFrom.find((a) => a.id === from)?.name ?? '');
-    return <DoneCard title={`${rs(n)} recorded`} detail={`V-${save.data.entryId} · ${headName} · ${storeName} · paid from ${who}.`} action="Back to expenses" onAction={() => router.navigate('/money/expenses')} />;
+    return <DoneCard title={`${rs(n)} recorded`} detail={`V-${save.data.entryId} · ${headName} · ${storeName} · paid from ${who}.${save.data.warning ? ` ${save.data.warning}` : ''}`} action="Back to expenses" onAction={() => router.navigate('/money/expenses')} />;
   }
 
   const fromItems = [...d.payFrom.map((a) => ({ key: a.id, label: a.name })), ...d.lenders.map((l) => ({ key: own(l.accountId), label: `${l.person}'s own money (loan)` }))];

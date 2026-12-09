@@ -74,7 +74,9 @@ export type RecordLoanBody = Keyed & {
 
 export const getOwnerLoans = () => api.get<OwnerLoans>(`${P}/loans`, { demo: () => demo.ownerLoans() });
 /** **F key**. */
-export const recordLoan = (b: RecordLoanBody) => api.post<{ entryId: number }>(`${P}/loans`, b, { demo: () => demo.recordLoan(b) });
+/** `issueFixed`/`warning` come only with `issue`: the loan stands even when the issue could not be closed (change 42). */
+export type RecordLoanAnswer = { entryId: number; issueFixed?: boolean; warning?: string | null };
+export const recordLoan = (b: RecordLoanBody) => api.post<RecordLoanAnswer>(`${P}/loans`, b, { demo: () => demo.recordLoan(b) });
 
 /* ------------------------------------------------------------------ 8.3 expenses */
 
@@ -127,8 +129,9 @@ export type RecordExpenseBody = Keyed & {
 export const getExpenses = (month: string, store: ExpenseStore) =>
   api.get<Expenses>(`${P}/expenses`, { query: { month, store: store ?? undefined }, demo: () => demo.expenses(month, store) });
 /** **F key**. */
-export const recordExpense = (b: RecordExpenseBody) =>
-  api.post<{ entryId: number; documentId: number | null }>(`${P}/expenses`, b, { demo: () => demo.recordExpense(b) });
+/** `documentId` null with `warning` when a receipt was sent but could not be kept; the expense stands (change 42). */
+export type RecordExpenseAnswer = { entryId: number; documentId: number | null; warning: string | null };
+export const recordExpense = (b: RecordExpenseBody) => api.post<RecordExpenseAnswer>(`${P}/expenses`, b, { demo: () => demo.recordExpense(b) });
 
 /* ------------------------------------------------------------------ 8.4 staff advances */
 

@@ -75,7 +75,7 @@ function Form({ p, d, cash }: { p: Params; d: OwnerLoans; cash: Cash | undefined
     return (
       <DoneCard
         title={`${rs(n)} ${kind === 'lent' ? 'lent' : 'repaid'}`}
-        detail={`V-${save.data.entryId} posted on ${name}'s loan account, ${other}.${issue ? ` Issue ${p.code ?? ''} is fixed.` : ''}`}
+        detail={`V-${save.data.entryId} posted on ${name}'s loan account, ${other}.${issue ? (save.data.issueFixed === false ? ` ${save.data.warning ?? 'The issue is still open: fix it in the portal.'}` : ` Issue ${p.code ?? ''} is fixed.`) : ''}`}
         action={issue ? 'Back to money issues' : 'Back to owner loans'}
         onAction={() => (issue ? router.navigate('/money/issues') : router.navigate('/money/loans'))}
       />

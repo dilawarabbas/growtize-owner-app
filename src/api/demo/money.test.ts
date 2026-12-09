@@ -20,7 +20,10 @@ describe('Money sample data (demo mode only)', () => {
   it('records the owner’s loan that fixes B7, and the issue closes', () => {
     const hbl = closing(1);
     const v = demo.issue(7).version;
-    demo.recordLoan({ lenderAccountId: 11, kind: 'lent', amount: '25000.00', date: '2026-12-02', otherAccountId: 1, note: 'My deposit', issue: { id: 7, version: v }, key: K });
+    const body = { lenderAccountId: 11, kind: 'lent' as const, amount: '25000.00', date: '2026-12-02', otherAccountId: 1, note: 'My deposit', issue: { id: 7, version: v }, key: K };
+    expect(demo.recordLoan(body)).toMatchObject({ issueFixed: true, warning: null });
+    // a second fix of the same issue is refused before anything posts
+    expect(() => demo.recordLoan({ ...body, issue: { id: 7, version: demo.issue(7).version } })).toThrow(/closed already/);
     expect(closing(1)).toBe(hbl + 25_000);
     expect(demo.ownerLoans().lenders[0]!.owed).toBe('2475000.00');
     expect(demo.issue(7).state).toBe('fixed');
