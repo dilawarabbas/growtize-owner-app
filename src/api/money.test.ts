@@ -1,65 +1,76 @@
-import * as demo from './demo/money';
+import { api } from './client';
+import * as m from './money';
 
-describe('Money calls outside demo mode', () => {
-  beforeEach(() => jest.resetModules());
+jest.mock('@/config', () => ({ API_BASE: 'https://portal.growtize.com/api/v2', DEMO: false }));
+jest.mock('./client', () => ({ api: { get: jest.fn(async () => ({})), post: jest.fn(async () => ({})), put: jest.fn(async () => ({})), del: jest.fn(async () => undefined) } }));
 
-  it('refuse with NOT_YET and never call Growtize (no contract yet)', async () => {
-    jest.doMock('@/config', () => ({ API_BASE: 'https://portal.growtize.com/api/v2', DEMO: false }));
-    const fetchSpy = jest.fn();
-    global.fetch = fetchSpy as unknown as typeof fetch;
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const m = require('./money') as typeof import('./money');
-    expect(m.MONEY_ON).toBe(false);
-    await expect(m.getCashPosition()).rejects.toMatchObject({ status: 404, code: 'NOT_YET' });
-    await expect(m.payDue(2291, { amount: '1.00', accountId: 1, on: '2026-12-09', note: '', key: 'k-12345678' })).rejects.toMatchObject({ code: 'NOT_YET' });
-    await expect(m.recordLoan({ ownerId: 1, kind: 'lent', amount: '1.00', accountId: 1, on: '2026-12-09', note: '', key: 'k-12345678' })).rejects.toMatchObject({ code: 'NOT_YET' });
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-});
+const get = api.get as jest.Mock;
+const post = api.post as jest.Mock;
+const put = api.put as jest.Mock;
+const K = 'k-12345678';
 
-describe('Money sample data', () => {
-  it('adds up as the canvas shows it', () => {
-    expect(demo.cashPosition().total).toBe('2790400.00');
-    expect(demo.ownerLoans().total).toBe('3250000.00');
-    expect(demo.advances().total).toBe('46000.00');
-    expect(demo.expenses(null).total).toBe('642800.00');
-    expect(demo.dues().dueThisWeek).toBe('438500.00');
-    const t = demo.todo();
-    expect(t.count).toBe(14);
-    expect(t.dues).toMatchObject({ bills: '328500.00', salaries: '110000.00' });
-    expect(demo.issues().counts).toEqual({ you: 9, staff: 12, sonic: 6, statement: 4, all: 31 });
-  });
+describe('Money calls to Growtize (§8, /owner/money)', () => {
+  beforeEach(() => jest.clearAllMocks());
 
-  it('refuses to pay a bill that may be posted twice', () => {
-    expect(() => demo.payDue(2287, { amount: '142500.00', accountId: 1, on: '2026-12-09', note: '', key: 'k-12345678' })).toThrow(/posted twice/);
-  });
-
-  it('keeps November from closing while the Alfalah statement is missing', () => {
-    expect(() => demo.closeMonth('2026-11', 'A good reason')).toThrow(/Bank Alfalah/);
-  });
-
-  it('records the owner’s loan that fixes B7, and the issue closes', () => {
-    const hbl = Number(demo.accounts().find((a) => a.id === 1)!.balance);
-    demo.recordLoan({ ownerId: 1, kind: 'lent', amount: '25000.00', accountId: 1, on: '2026-12-02', note: 'My deposit', issue: 'B7', key: 'k-12345678' });
-    expect(Number(demo.accounts().find((a) => a.id === 1)!.balance)).toBe(hbl + 25_000);
-    expect(demo.ownerLoans().owners[0]!.owed).toBe('2475000.00');
-    expect(demo.issues().rows.find((r) => r.code === 'B7')).toBeUndefined();
-    expect(demo.issues().counts.you).toBe(8);
+  it('reads from the §8 routes with their queries', async () => {
+    await m.getCash('2026-12-09');
+    await m.getOwnerLoans();
+    await m.getExpenses('2026-12', 'shared');
+    await m.getExpenses('2026-12', null);
+    await m.getAdvances();
+    await m.getMoneyTodo();
+    await m.getIssues('staff');
+    await m.getIssue(7);
+    await m.getMonth('2026-11');
+    await m.getDues('receive');
+    await m.getCashCount(3);
+    expect(get.mock.calls.map((c) => [c[0], c[1]?.query])).toEqual([
+      ['/owner/money/cash', { date: '2026-12-09' }],
+      ['/owner/money/loans', undefined],
+      ['/owner/money/expenses', { month: '2026-12', store: 'shared' }],
+      ['/owner/money/expenses', { month: '2026-12', store: undefined }],
+      ['/owner/money/advances', undefined],
+      ['/owner/money/todo', undefined],
+      ['/owner/money/issues', { filter: 'staff' }],
+      ['/owner/money/issues/7', undefined],
+      ['/owner/money/months/2026-11', undefined],
+      ['/owner/money/dues', { direction: 'receive' }],
+      ['/owner/money/cash-count', { account: 3 }],
+    ]);
   });
 
-  it('pays an advance off the next salaries and the account', () => {
-    demo.payAdvance({ staffId: 5, amount: '5000.00', accountId: 3, on: '2026-12-09', reason: '', key: 'k-12345678' });
-    expect(demo.advances().total).toBe('51000.00');
-    expect(demo.dues().toPay.find((d) => d.kind === 'salaries')!.amount).toBe('105000.00');
-    expect(demo.accounts().find((a) => a.id === 3)!.balance).toBe('175000.00');
+  it('posts exactly the strict bodies (unknown keys are refused with 422)', async () => {
+    await m.recordLoan({ lenderAccountId: 11, kind: 'lent', amount: '25000.00', date: '2026-12-02', otherAccountId: 1, note: 'My deposit', issue: { id: 7, version: 3 }, key: K });
+    await m.recordExpense({ amount: '3500.00', headId: 26, paidFromAccountId: null, ownerLenderAccountId: 11, storeId: null, date: '2026-12-09', note: 'Fuel', key: K });
+    await m.payAdvance({ accountId: 31, amount: '5000.00', fromAccountId: 3, date: '2026-12-09', reason: 'Family need', key: K });
+    await m.answerIssue(7, 'My money', 3);
+    await m.askAboutIssue(7, 'Kamran', 'What is it?', 4);
+    await m.dismissIssue(7, 'Bank error', 5);
+    await m.closeMonth('2026-11', 2, null);
+    await m.reopenMonth('2026-11', 3, 'A late bill');
+    await m.payDue(72, { amount: '110000.00', accountId: 1, date: '2026-12-10', note: '', version: 1, key: K });
+    await m.saveCashCount({ accountId: 3, countedOn: '2026-12-09', counted: '180000.00', note: null });
+    expect(post.mock.calls.map((c) => [c[0], c[1]])).toEqual([
+      ['/owner/money/loans', { lenderAccountId: 11, kind: 'lent', amount: '25000.00', date: '2026-12-02', otherAccountId: 1, note: 'My deposit', issue: { id: 7, version: 3 }, key: K }],
+      ['/owner/money/expenses', { amount: '3500.00', headId: 26, paidFromAccountId: null, ownerLenderAccountId: 11, storeId: null, date: '2026-12-09', note: 'Fuel', key: K }],
+      ['/owner/money/advances', { accountId: 31, amount: '5000.00', fromAccountId: 3, date: '2026-12-09', reason: 'Family need', key: K }],
+      ['/owner/money/issues/7/answer', { answer: 'My money', version: 3 }],
+      ['/owner/money/issues/7/ask', { askedOf: 'Kamran', question: 'What is it?', version: 4 }],
+      ['/owner/money/issues/7/dismiss', { note: 'Bank error', version: 5 }],
+      ['/owner/money/months/2026-11/close', { version: 2, reason: null }],
+      ['/owner/money/months/2026-11/reopen', { version: 3, reason: 'A late bill' }],
+      ['/owner/money/dues/72/pay', { amount: '110000.00', accountId: 1, date: '2026-12-10', note: '', version: 1, key: K }],
+      ['/owner/money/cash-count', { accountId: 3, countedOn: '2026-12-09', counted: '180000.00', note: null }],
+    ]);
   });
 
-  it('raises a money issue for a count that differs, and posts nothing', () => {
-    const before = demo.accounts().find((a) => a.id === 3)!.balance;
-    const e = demo.saveCashCount(3, String(Number(before) - 300), 'Counted with Imran');
-    expect(e.diff).toBe('-300.00');
-    expect(e.issue).toMatch(/^C\d+$/);
-    expect(demo.issues().rows.some((r) => r.code === e.issue)).toBe(true);
-    expect(demo.accounts().find((a) => a.id === 3)!.balance).toBe(before);
+  it('puts a salary that changes no books', async () => {
+    await m.setSalary(35, '30000.00');
+    expect(put.mock.calls[0].slice(0, 2)).toEqual(['/owner/money/advances/35/salary', { salary: '30000.00' }]);
+  });
+
+  it('knows a supplier bill by its negative id (paid in the portal)', () => {
+    expect(m.isSupplierBill({ id: -12 } as m.Due)).toBe(true);
+    expect(m.isSupplierBill({ id: 72 } as m.Due)).toBe(false);
   });
 });

@@ -26,12 +26,14 @@ request is growtize-node `docs/prompts/GROWTIZE-PULSE-APIS.md`. Status as of 29-
 | Numbers | `/reports/sales`, `/reports/sales/products`, `/reports/order-intel/*`, `/reports/ops-intel/staff\|couriers`, `/reports/retention`, `/reports/realised-profit` (+ `/orders`), `/finance-reports/profit-and-loss\|cash-forecast\|cod-ageing`, `/stock/running-low` | Existing |
 | Courier tracking | `/courier-tracking/analytics\|summary\|status`, `POST /courier-tracking/check`, `/settings/courier-choice/learning` | Existing |
 | Competitor pricing | `/reports/competitor-pricing`, `/sites`, `POST /matches/:id`, `POST /check` | Existing |
-| Money (cash position, owner loans, expenses, salary advances, money to-do, money issues, month close, dues, cash count) | None yet: Growtize's Money routes are portal-only and the contract has no Money section (requested 09-12-2026) | **Demo only** |
+| Money (§8: cash and wallet, owner loans, expenses, salary advances, money to-do, money issues, month close, dues, cash count) | `GET /owner/money/cash\|loans\|expenses\|advances\|todo\|issues\|issues/:id\|months/:m\|dues\|cash-count`, `POST /owner/money/loans\|expenses\|advances\|cash-count`, `POST /owner/money/issues/:id/answer\|ask\|dismiss`, `POST /owner/money/months/:m/close\|reopen`, `POST /owner/money/dues/:id/pay`, `PUT /owner/money/advances/:id/salary` | **Merged** (growtize-node#188, 41f5de08) |
 
 Push notifications: Growtize sends through FCM HTTP v1 with the service account named by `GZ_FCM_CREDENTIALS_FILE` on the
 server (never in this repo); only FCM tokens get pushes. `GET /health` shows the push state.
 
-**Money (demo only).** The Money screens (`src/app/money/`) run on the design's sample data in demo mode. In a real
-build they are hidden from Today, and `src/api/money.ts` refuses every call with `NOT_YET` without calling Growtize,
-so no guessed route is ever hit. The types there are the app's own placeholders; they are replaced by Growtize's
-contract section once the routes are open to the phone.
+**Money (§8).** The Money screens (`src/app/money/`) call `/owner/money/*` (owner only). The types in
+`src/api/money.ts` copy Growtize's code at 41f5de08 where it differs from §8's prose (lenders carry `person`;
+answer/ask/dismiss/close/reopen answer only `{version}`; dues pay answers `{entryId, version}`). Loans, expenses,
+advances and dues pay send one `key` per tap; the posts marked **F** ask for the fingerprint. Supplier bills (id < 0) are
+paid in the portal. The expense receipt is not sent from the app yet: Growtize uploads it after posting, so a failed
+upload would free the key and a retry could post twice (reported to Growtize; attach receipts in the portal for now).

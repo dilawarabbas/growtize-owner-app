@@ -2,70 +2,68 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getAccounts, getOwnerLoans, recordLoan, type LoanKind } from '@/api/money';
+import { getCash, getOwnerLoans, recordLoan, type Cash, type LoanKind, type OwnerLoans } from '@/api/money';
 import { rs, toNumber } from '@/lib/format';
 import { Field } from '@/features/couriers/ui';
 import { AmountField, ChoiceChips, DayField, DoneCard, ErrorNote, FootNote, grouped, rupees, useDay, useKey } from '@/features/money/ui';
 import { AppBar, Button, ErrorState, Loading, Screen, Stack, Tabs } from '@/ui/components';
 import { T } from '@/ui/Text';
 
+/** "A bill they paid": the other side is an expense account, picked next. */
 const BILL = -1;
 
+type Params = { kind?: string; issue?: string; version?: string; code?: string; amount?: string; on?: string; note?: string };
+
 /**
- * Record money an owner lent the business, or a repayment to them. Opened from Owner loans, Today's quick actions, or
- * a money issue's fix (?issue=B7&amount=25000&account=1&on=2026-12-02&note=…).
+ * Record money a person lent the business, or a repayment to them. Opened from Owner loans, Today's quick actions, or a
+ * money issue's fix (?issue=<id>&version=<n>&code=B7&amount=25000&on=2026-12-02&note=…): saving then closes that issue
+ * as fixed with this voucher.
  */
 export default function RecordLoanScreen() {
-  const p = useLocalSearchParams<{ kind?: string; issue?: string; amount?: string; account?: string; on?: string; note?: string }>();
+  const p = useLocalSearchParams<Params>();
   const loans = useQuery({ queryKey: ['money', 'loans'], queryFn: getOwnerLoans });
-  const accounts = useQuery({ queryKey: ['money', 'accounts'], queryFn: getAccounts });
-  const err = loans.error ?? accounts.error;
+  const cash = useQuery({ queryKey: ['money', 'cash'], queryFn: () => getCash() });
   return (
     <Screen white header={<AppBar title={p.kind === 'repaid' ? 'Record a repayment' : 'Record a loan'} sub="Owner loans" />}>
-      {loans.isPending || accounts.isPending ? <Loading /> : null}
-      {err ? <ErrorState error={err} onRetry={() => { void loans.refetch(); void accounts.refetch(); }} /> : null}
-      {loans.data && accounts.data ? <Form p={p} owners={loans.data.owners} accounts={accounts.data} /> : null}
+      {loans.isPending ? <Loading /> : null}
+      {loans.error ? <ErrorState error={loans.error} onRetry={() => loans.refetch()} /> : null}
+      {loans.data ? <Form p={p} d={loans.data} cash={cash.data} /> : null}
     </Screen>
   );
 }
 
-function Form({ p, owners, accounts }: { p: { kind?: string; issue?: string; amount?: string; account?: string; on?: string; note?: string }; owners: { id: number; name: string; owed: string }[]; accounts: { id: number; name: string; balance: string }[] }) {
+function Form({ p, d, cash }: { p: Params; d: OwnerLoans; cash: Cash | undefined }) {
   const qc = useQueryClient();
+  const assets = d.accounts.filter((a) => a.kind === 'asset');
+  const bills = d.accounts.filter((a) => a.kind === 'expense');
   const [kind, setKind] = useState<LoanKind>(p.kind === 'repaid' ? 'repaid' : 'lent');
-  const [owner, setOwner] = useState<number>(owners[0]?.id ?? 0);
+  const [lenderId, setLender] = useState<number>(d.lenders[0]?.accountId ?? 0);
   const [amount, setAmount] = useState(p.amount ? grouped(Number(p.amount)) : '');
-  const [where, setWhere] = useState<number>(Number(p.account) || accounts[0]?.id || 0);
+  const [where, setWhere] = useState<number>(assets[0]?.id ?? 0);
+  const [bill, setBill] = useState<number>(0);
   const day = useDay(p.on);
   const [note, setNote] = useState(p.note ?? '');
   const { key } = useKey();
 
-  const person = owners.find((o) => o.id === owner);
-  const acc = accounts.find((a) => a.id === where);
+  const person = d.lenders.find((l) => l.accountId === lenderId);
+  const name = person?.person || person?.account || 'the person';
+  const otherId = where === BILL ? bill : where;
+  const balance = cash?.rows.find((r) => r.accountId === where)?.closing ?? null;
   const n = rupees(amount);
   const owed = toNumber(person?.owed);
   const amountHelp =
     n === null || n <= 0
       ? 'Enter the amount.'
       : kind === 'repaid' && n > owed
-        ? `More than the business owes ${person?.name} (${rs(owed)}).`
-        : kind === 'repaid' && acc && n > toNumber(acc.balance)
-          ? `${acc.name} has only ${rs(acc.balance)}.`
+        ? `More than the business owes ${name} (${rs(owed)}).`
+        : kind === 'repaid' && balance !== null && n > toNumber(balance)
+          ? `That account has only ${rs(balance)}.`
           : undefined;
-  const ready = !amountHelp && !day.error && owner > 0 && where !== 0;
+  const ready = !amountHelp && !day.error && lenderId > 0 && otherId > 0;
+  const issue = p.issue && p.version ? { id: Number(p.issue), version: Number(p.version) } : null;
 
   const save = useMutation({
-    mutationFn: () =>
-      recordLoan({
-        ownerId: owner,
-        kind,
-        amount: n!.toFixed(2),
-        accountId: where === BILL ? null : where,
-        ...(where === BILL ? { bill: 'Utilities' } : {}),
-        on: day.ymd!,
-        note: note.trim(),
-        ...(p.issue ? { issue: p.issue } : {}),
-        key,
-      }),
+    mutationFn: () => recordLoan({ lenderAccountId: lenderId, kind, amount: n!.toFixed(2), date: day.ymd!, otherAccountId: otherId, note: note.trim(), issue, key }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['money'] });
       void qc.invalidateQueries({ queryKey: ['today'] });
@@ -73,22 +71,26 @@ function Form({ p, owners, accounts }: { p: { kind?: string; issue?: string; amo
   });
 
   if (save.isSuccess) {
-    const e = save.data;
+    const other = d.accounts.find((a) => a.id === otherId)?.name ?? '';
     return (
       <DoneCard
-        title={`${rs(e.amount)} ${e.kind === 'lent' ? 'lent' : 'repaid'}`}
-        detail={`Posted on ${e.owner}'s loan account, ${e.where}.${p.issue ? ` Issue ${p.issue} is fixed.` : ''}`}
-        action={p.issue ? 'Back to money issues' : 'Back to owner loans'}
-        onAction={() => (p.issue ? router.navigate('/money/issues') : router.navigate('/money/loans'))}
+        title={`${rs(n)} ${kind === 'lent' ? 'lent' : 'repaid'}`}
+        detail={`V-${save.data.entryId} posted on ${name}'s loan account, ${other}.${issue ? ` Issue ${p.code ?? ''} is fixed.` : ''}`}
+        action={issue ? 'Back to money issues' : 'Back to owner loans'}
+        onAction={() => (issue ? router.navigate('/money/issues') : router.navigate('/money/loans'))}
       />
     );
   }
 
+  if (!d.lenders.length) {
+    return <T v="sm" muted>No owner loan accounts are set up in Growtize yet. Add one in the portal first.</T>;
+  }
+
   const switchKind = (k: LoanKind) => {
     setKind(k);
-    if (k === 'repaid' && where === BILL) setWhere(accounts[0]?.id ?? 0);
+    if (k === 'repaid' && where === BILL) setWhere(assets[0]?.id ?? 0);
   };
-  const whereItems = [...accounts.map((a) => ({ key: a.id, label: a.name })), ...(kind === 'lent' ? [{ key: BILL, label: 'A bill they paid' }] : [])];
+  const whereItems = [...assets.map((a) => ({ key: a.id, label: a.name })), ...(kind === 'lent' && bills.length ? [{ key: BILL, label: 'A bill they paid' }] : [])];
 
   return (
     <Stack gap={16}>
@@ -97,10 +99,10 @@ function Form({ p, owners, accounts }: { p: { kind?: string; issue?: string; amo
       </View>
       <ChoiceChips
         label={kind === 'lent' ? 'Who lent it' : 'Paid back to'}
-        items={owners.map((o) => ({ key: o.id, label: o.name }))}
-        value={owner}
-        onChange={setOwner}
-        help={kind === 'repaid' && person ? `The business owes ${person.name} ${rs(person.owed)}` : undefined}
+        items={d.lenders.map((l) => ({ key: l.accountId, label: l.person || l.account }))}
+        value={lenderId}
+        onChange={setLender}
+        help={kind === 'repaid' && person ? `The business owes ${name} ${rs(person.owed)}` : undefined}
       />
       <AmountField value={amount} onChange={setAmount} help={amount ? amountHelp : undefined} helpTone={amountHelp ? 'bad' : undefined} />
       <ChoiceChips
@@ -108,14 +110,15 @@ function Form({ p, owners, accounts }: { p: { kind?: string; issue?: string; amo
         items={whereItems}
         value={where}
         onChange={setWhere}
-        help={where === BILL ? 'Recorded against the expense they paid, e.g. Electricity, so the bill is in the books too.' : acc ? `${acc.name} has ${rs(acc.balance)}` : undefined}
+        help={where === BILL ? 'Recorded against the expense they paid, so the bill is in the books too.' : balance !== null ? `That account has ${rs(balance)}` : undefined}
       />
+      {where === BILL ? <ChoiceChips label="Which expense" items={bills.map((b) => ({ key: b.id, label: b.name }))} value={bill || null} onChange={setBill} /> : null}
       <DayField day={day} />
-      <Field label="Note" value={note} onChangeText={setNote} placeholder={kind === 'lent' ? 'e.g. My deposit from the personal account' : 'e.g. Part repayment'} maxLength={200} />
-      {p.issue ? <T v="xs" b tone="ok">{`Saving this fixes issue ${p.issue}.`}</T> : null}
+      <Field label="Note" value={note} onChangeText={setNote} placeholder={kind === 'lent' ? 'e.g. My deposit from the personal account' : 'e.g. Part repayment'} maxLength={300} />
+      {issue ? <T v="xs" b tone="ok">{`Saving this fixes issue ${p.code ?? ''}.`}</T> : null}
       <ErrorNote error={save.error} />
       <Button title="Confirm with fingerprint" icon="fingerprint" full busy={save.isPending} disabled={!ready} onPress={() => save.mutate()} />
-      <FootNote>{`Posted at once as a voucher on ${person?.name ?? 'the person'}'s loan account. A mistake is reversed in the portal.`}</FootNote>
+      <FootNote>{`Posted at once as a voucher on ${name}'s loan account. A mistake is reversed in the portal.`}</FootNote>
     </Stack>
   );
 }

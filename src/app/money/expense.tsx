@@ -1,60 +1,60 @@
 import { useState } from 'react';
-import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { EXPENSE_HEADS, getAccounts, getOwnerLoans, recordExpense } from '@/api/money';
+import { getCash, getExpenses, recordExpense, type Cash, type Expenses } from '@/api/money';
 import { STORES } from '@/lib/stores';
 import { rs, toNumber } from '@/lib/format';
 import { Field } from '@/features/couriers/ui';
-import { AmountField, ChoiceChips, DayField, DoneCard, ErrorNote, FootNote, RoundIcon, rupees, useDay, useKey } from '@/features/money/ui';
-import { AppBar, Button, ErrorState, Loading, Row, Screen, Stack } from '@/ui/components';
-import { T } from '@/ui/Text';
-import { colors } from '@/ui/theme';
+import { pkDay } from '@/features/couriers/util';
+import { AmountField, ChoiceChips, DayField, DoneCard, ErrorNote, FootNote, rupees, useDay, useKey } from '@/features/money/ui';
+import { AppBar, Button, ErrorState, Loading, Screen, Stack } from '@/ui/components';
 
-/** "My own money (loan)": the first owner's own money, posted as their loan. */
-const OWN = -1;
 const SHARED = 0;
+/** "Paid from" keys: an account id, or a lender's own money (their loan account id, negated). */
+const own = (lenderAccountId: number) => -lenderAccountId;
 
-/** Record an expense: what for, paid from where, for which store, with the receipt. */
+/** Record an expense: what for, paid from an account or a person's own money (their loan), for which store. */
 export default function RecordExpenseScreen() {
-  const accounts = useQuery({ queryKey: ['money', 'accounts'], queryFn: getAccounts });
-  const loans = useQuery({ queryKey: ['money', 'loans'], queryFn: getOwnerLoans });
-  const err = accounts.error ?? loans.error;
+  const month = pkDay(0).slice(0, 7);
+  const lists = useQuery({ queryKey: ['money', 'expenses', month, null], queryFn: () => getExpenses(month, null) });
+  const cash = useQuery({ queryKey: ['money', 'cash'], queryFn: () => getCash() });
   return (
     <Screen white header={<AppBar title="Record an expense" sub="Money going out" />}>
-      {accounts.isPending || loans.isPending ? <Loading /> : null}
-      {err ? <ErrorState error={err} onRetry={() => { void accounts.refetch(); void loans.refetch(); }} /> : null}
-      {accounts.data && loans.data ? <Form accounts={accounts.data} owner={loans.data.owners[0] ?? null} /> : null}
+      {lists.isPending ? <Loading /> : null}
+      {lists.error ? <ErrorState error={lists.error} onRetry={() => lists.refetch()} /> : null}
+      {lists.data ? <Form d={lists.data} cash={cash.data} /> : null}
     </Screen>
   );
 }
 
-function Form({ accounts, owner }: { accounts: { id: number; name: string; balance: string }[]; owner: { id: number; name: string } | null }) {
+function Form({ d, cash }: { d: Expenses; cash: Cash | undefined }) {
   const qc = useQueryClient();
   const [amount, setAmount] = useState('');
-  const [head, setHead] = useState<string>(EXPENSE_HEADS[0]);
-  const [from, setFrom] = useState<number>(accounts.find((a) => a.name === 'Cash in hand')?.id ?? accounts[0]?.id ?? 0);
+  const [head, setHead] = useState<number>(d.heads[0]?.id ?? 0);
+  const [from, setFrom] = useState<number>(d.payFrom.find((a) => /cash/i.test(a.name))?.id ?? d.payFrom[0]?.id ?? 0);
   const [store, setStore] = useState<number>(STORES[0].id);
   const day = useDay();
   const [note, setNote] = useState('');
-  const [receipt, setReceipt] = useState(false);
   const { key } = useKey();
 
   const n = rupees(amount);
-  const acc = accounts.find((a) => a.id === from);
-  const amountProblem = n === null || n <= 0 ? 'Enter the amount.' : acc && n > toNumber(acc.balance) ? `${acc.name} has only ${rs(acc.balance)}.` : undefined;
-  const ready = !amountProblem && !day.error && from !== 0;
+  const lender = from < 0 ? d.lenders.find((l) => own(l.accountId) === from) : undefined;
+  const balance = from > 0 ? (cash?.rows.find((r) => r.accountId === from) ?? null) : null;
+  const amountProblem = n === null || n <= 0 ? 'Enter the amount.' : balance && n > toNumber(balance.closing) ? `${balance.name} has only ${rs(balance.closing)}.` : undefined;
+  const noteLen = note.trim().replace(/\s+/g, ' ').length;
+  const noteProblem = noteLen < 3 ? 'Say what it was for (at least 3 letters).' : undefined;
+  const ready = !amountProblem && !noteProblem && !day.error && from !== 0 && head > 0;
 
   const save = useMutation({
     mutationFn: () =>
       recordExpense({
         amount: n!.toFixed(2),
-        head,
-        from: from === OWN ? { ownerId: owner!.id } : { accountId: from },
+        headId: head,
+        paidFromAccountId: from > 0 ? from : null,
+        ownerLenderAccountId: lender ? lender.accountId : null,
         storeId: store === SHARED ? null : store,
-        on: day.ymd!,
+        date: day.ymd!,
         note: note.trim(),
-        receipt,
         key,
       }),
     onSuccess: () => {
@@ -64,41 +64,30 @@ function Form({ accounts, owner }: { accounts: { id: number; name: string; balan
   });
 
   if (save.isSuccess) {
-    return <DoneCard title={`${rs(save.data.amount)} recorded`} detail={`${save.data.what} · ${save.data.store} · paid from ${save.data.from}.`} action="Back to expenses" onAction={() => router.navigate('/money/expenses')} />;
+    const headName = d.heads.find((h) => h.id === head)?.name ?? '';
+    const storeName = store === SHARED ? 'Shared' : (STORES.find((s) => s.id === store)?.name ?? '');
+    const who = lender ? `${lender.person}'s own money` : (d.payFrom.find((a) => a.id === from)?.name ?? '');
+    return <DoneCard title={`${rs(n)} recorded`} detail={`V-${save.data.entryId} · ${headName} · ${storeName} · paid from ${who}.`} action="Back to expenses" onAction={() => router.navigate('/money/expenses')} />;
   }
 
-  const fromItems = [...accounts.map((a) => ({ key: a.id, label: a.name })), ...(owner ? [{ key: OWN, label: 'My own money (loan)' }] : [])];
+  const fromItems = [...d.payFrom.map((a) => ({ key: a.id, label: a.name })), ...d.lenders.map((l) => ({ key: own(l.accountId), label: `${l.person}'s own money (loan)` }))];
   return (
     <Stack gap={16}>
       <AmountField value={amount} onChange={setAmount} help={amount ? amountProblem : undefined} helpTone={amountProblem ? 'bad' : undefined} />
-      <ChoiceChips label="What for" items={EXPENSE_HEADS.map((h) => ({ key: h, label: h }))} value={head} onChange={setHead} />
+      <ChoiceChips label="What for" items={d.heads.map((h) => ({ key: h.id, label: h.name }))} value={head} onChange={setHead} />
       <ChoiceChips
         label="Paid from"
         items={fromItems}
         value={from}
         onChange={setFrom}
-        help={from === OWN ? 'Recorded as money you lent the business, paid straight to this expense. It shows in Owner loans.' : acc ? `${acc.name} has ${rs(acc.balance)}` : undefined}
+        help={lender ? `Recorded as money ${lender.person} lent the business, paid straight to this expense. It shows in Owner loans.` : balance ? `${balance.name} has ${rs(balance.closing)}` : undefined}
       />
       <ChoiceChips label="For which store" items={[...STORES.map((s) => ({ key: s.id as number, label: s.name })), { key: SHARED, label: 'Shared' }]} value={store} onChange={setStore} />
-      <Row gap={10} top>
-        <DayField day={day} style={{ flex: 1 }} />
-        <Field style={{ flex: 1.3 }} label="Note" value={note} onChangeText={setNote} placeholder="e.g. Electricity, November" maxLength={200} />
-      </Row>
-      <Stack gap={6}>
-        <T v="sm" b color={colors.fg2}>Receipt</T>
-        <Row gap={12}>
-          <View style={{ width: 72, height: 72, borderRadius: 12, borderWidth: 1, borderColor: colors.line2, alignItems: 'center', justifyContent: 'center', backgroundColor: receipt ? colors.accentSofter : colors.surface2 }}>
-            <RoundIcon name="receipt" tone={receipt ? 'green' : 'grey'} size={36} />
-          </View>
-          <Stack gap={6} style={{ flex: 1 }}>
-            <T v="xs" muted>{receipt ? 'Receipt photo attached (demo: no photo is taken)' : 'No receipt yet'}</T>
-            <Button title={receipt ? 'Remove the photo' : 'Take a photo'} icon="camera" kind="secondary" onPress={() => setReceipt((r) => !r)} />
-          </Stack>
-        </Row>
-      </Stack>
+      <DayField day={day} />
+      <Field label="What it was for" value={note} onChangeText={setNote} placeholder="e.g. Electricity, November" maxLength={300} help={note ? noteProblem : undefined} helpTone={noteProblem ? 'bad' : undefined} />
       <ErrorNote error={save.error} />
       <Button title="Save with fingerprint" icon="fingerprint" full busy={save.isPending} disabled={!ready} onPress={() => save.mutate()} />
-      <FootNote>Posted in Growtize as a payment voucher, with the receipt attached.</FootNote>
+      <FootNote>Posted in Growtize as a payment voucher. Attach the receipt in the portal for now.</FootNote>
     </Stack>
   );
 }
