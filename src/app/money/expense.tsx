@@ -1,13 +1,18 @@
 import { useState } from 'react';
+import { Image, Pressable, View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getCash, getExpenses, recordExpense, type Cash, type Expenses } from '@/api/money';
+import { getCash, getExpenses, recordExpense, type Cash, type Expenses, type ReceiptFile } from '@/api/money';
+import { toReceipt } from '@/features/money/logic';
 import { STORES } from '@/lib/stores';
 import { rs, toNumber } from '@/lib/format';
 import { Field } from '@/features/couriers/ui';
 import { pkDay } from '@/features/couriers/util';
 import { AmountField, ChoiceChips, DayField, DoneCard, ErrorNote, FootNote, rupees, useDay, useKey } from '@/features/money/ui';
-import { AppBar, Button, ErrorState, Loading, Screen, Stack } from '@/ui/components';
+import { AppBar, Button, ErrorState, Loading, Row, Screen, Stack } from '@/ui/components';
+import { T } from '@/ui/Text';
+import { colors } from '@/ui/theme';
 
 const SHARED = 0;
 /** "Paid from" keys: an account id, or a lender's own money (their loan account id, negated). */
@@ -37,6 +42,7 @@ function Form({ d, cash }: { d: Expenses; cash: Cash | undefined }) {
   const day = useDay();
   const [note, setNote] = useState('');
   const { key } = useKey();
+  const [receipt, setReceipt] = useState<ReceiptFile | null>(null);
 
   const n = rupees(amount);
   const lender = from < 0 ? d.lenders.find((l) => own(l.accountId) === from) : undefined;
@@ -57,7 +63,7 @@ function Form({ d, cash }: { d: Expenses; cash: Cash | undefined }) {
         date: day.ymd!,
         note: note.trim(),
         key,
-      }),
+      }, receipt),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['money'] });
       void qc.invalidateQueries({ queryKey: ['today'] });
@@ -68,7 +74,7 @@ function Form({ d, cash }: { d: Expenses; cash: Cash | undefined }) {
     const headName = d.heads.find((h) => h.id === head)?.name ?? '';
     const storeName = store === SHARED ? 'Shared' : (STORES.find((s) => s.id === store)?.name ?? '');
     const who = lender ? `${lender.person}'s own money` : (d.payFrom.find((a) => a.id === from)?.name ?? '');
-    return <DoneCard title={`${rs(n)} recorded`} detail={`V-${save.data.entryId} · ${headName} · ${storeName} · paid from ${who}.${save.data.warning ? ` ${save.data.warning}` : ''}`} action="Back to expenses" onAction={() => router.navigate('/money/expenses')} />;
+    return <DoneCard title={`${rs(n)} recorded`} detail={`V-${save.data.entryId} · ${headName} · ${storeName} · paid from ${who}.${save.data.documentId ? ' Receipt attached.' : ''}${save.data.warning ? ` ${save.data.warning}` : ''}`} action="Back to expenses" onAction={() => router.navigate('/money/expenses')} />;
   }
 
   const fromItems = [...d.payFrom.map((a) => ({ key: a.id, label: a.name })), ...d.lenders.map((l) => ({ key: own(l.accountId), label: `${l.person}'s own money (loan)` }))];
@@ -86,9 +92,59 @@ function Form({ d, cash }: { d: Expenses; cash: Cash | undefined }) {
       <ChoiceChips label="For which store" items={[...STORES.map((s) => ({ key: s.id as number, label: s.name })), { key: SHARED, label: 'Shared' }]} value={store} onChange={setStore} />
       <DayField day={day} />
       <Field label="What it was for" value={note} onChangeText={setNote} placeholder="e.g. Electricity, November" maxLength={300} help={note ? noteProblem : undefined} helpTone={noteProblem ? 'bad' : undefined} />
+      <ReceiptField value={receipt} onChange={setReceipt} />
       <ErrorNote error={save.error} />
       <Button title="Save with fingerprint" icon="fingerprint" full busy={save.isPending} disabled={!ready} onPress={() => save.mutate()} />
-      <FootNote>Posted in Growtize as a payment voucher. Attach the receipt in the portal for now.</FootNote>
+      <FootNote>Posted in Growtize as a payment voucher, with the receipt when you add one.</FootNote>
+    </Stack>
+  );
+}
+
+/** Optional receipt: take a photo or pick one; the expense is saved without one too. */
+function ReceiptField({ value, onChange }: { value: ReceiptFile | null; onChange: (r: ReceiptFile | null) => void }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const pick = async (camera: boolean) => {
+    setProblem(null);
+    if (camera) {
+      // the picker declares the camera permission, so Android asks for it before opening the camera
+      const p = await ImagePicker.requestCameraPermissionsAsync();
+      if (!p.granted) {
+        setProblem('The camera is not allowed for Growtize Pulse. Allow it in the phone’s settings, or choose a photo.');
+        return;
+      }
+    }
+    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.6, allowsEditing: false };
+    const res = camera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+    const a = res.canceled ? undefined : res.assets[0];
+    if (!a) return;
+    const r = toReceipt(a);
+    if (typeof r === 'string') setProblem(r);
+    else onChange(r);
+  };
+  return (
+    <Stack gap={8}>
+      <T v="sm" b color={colors.fg2}>Receipt (optional)</T>
+      {value ? (
+        <Row gap={12}>
+          <Image source={{ uri: value.uri }} style={{ width: 72, height: 72, borderRadius: 12, backgroundColor: colors.sunk }} accessibilityLabel="The receipt photo" />
+          <Stack gap={6} style={{ flex: 1 }}>
+            <T v="xs" muted>Attached. It is sent with the expense.</T>
+            <Pressable accessibilityRole="button" onPress={() => onChange(null)} hitSlop={8}>
+              <T v="sm" b tone="bad">Remove the photo</T>
+            </Pressable>
+          </Stack>
+        </Row>
+      ) : (
+        <Row gap={10}>
+          <View style={{ flex: 1 }}>
+            <Button title="Take a photo" icon="camera" kind="secondary" full onPress={() => void pick(true)} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button title="Choose a photo" kind="secondary" full onPress={() => void pick(false)} />
+          </View>
+        </Row>
+      )}
+      {problem ? <T v="xs" b tone="bad">{problem}</T> : null}
     </Stack>
   );
 }

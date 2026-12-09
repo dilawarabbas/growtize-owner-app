@@ -41,6 +41,14 @@
         {
           "color": "#1D6A50"
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Growtize Pulse uses the camera to photograph a receipt for an expense.",
+          "photosPermission": "Growtize Pulse opens your photos to attach a receipt to an expense.",
+          "microphonePermission": false
+        }
       ]
     ],
     "scheme": "growtizepulse",
