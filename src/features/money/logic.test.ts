@@ -1,4 +1,4 @@
-import { advanceLeft, afterPaying, barPct, closeState, countDue, countResult, staffLine, todoCount } from './logic';
+import { advanceLeft, afterPaying, barPct, closeState, countDue, countResult, staffLine, toReceipt, todoCount } from './logic';
 import type { MoneyTodo } from '@/api/money';
 
 describe('salary advances', () => {
@@ -71,5 +71,16 @@ describe('the money to-do', () => {
     expect(t.cashCounts.map(countDue)).toEqual([false, true, true]);
     expect(todoCount(t)).toBe(2 + 1 + 3 + 2);
     expect(todoCount({ ...t, monthClose: null, cashCounts: [] })).toBe(5);
+  });
+});
+
+describe('a receipt photo', () => {
+  it('goes as Growtize takes it, named by its type', () => {
+    expect(toReceipt({ uri: 'file:///a.jpg', mimeType: 'image/jpeg', fileSize: 800_000 })).toEqual({ uri: 'file:///a.jpg', name: 'receipt.jpg', type: 'image/jpeg' });
+    expect(toReceipt({ uri: 'file:///b', fileName: 'IMG_1.png', mimeType: 'image/png' })).toEqual({ uri: 'file:///b', name: 'IMG_1.png', type: 'image/png' });
+  });
+  it('refuses what Growtize would refuse: over 5 MB, or not JPG/PNG/WebP', () => {
+    expect(toReceipt({ uri: 'x', mimeType: 'image/jpeg', fileSize: 5 * 1024 * 1024 + 1 })).toMatch(/over 5 MB/);
+    expect(toReceipt({ uri: 'x', mimeType: 'image/heic' })).toMatch(/JPG, PNG or WebP/);
   });
 });

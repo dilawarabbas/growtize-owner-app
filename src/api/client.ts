@@ -93,12 +93,14 @@ export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DEL
   let sentWith: string | null = null;
   const send = async (): Promise<Response> => {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+    // multipart (a file with the call): fetch sets the boundary itself
+    const form = typeof FormData !== 'undefined' && opts.body instanceof FormData;
+    if (opts.body !== undefined && !form) headers['Content-Type'] = 'application/json';
     const token = opts.auth === false ? null : session.access();
     sentWith = token;
     if (token) headers.Authorization = `Bearer ${token}`;
     try {
-      return await fetch(url, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+      return await fetch(url, { method, headers, body: opts.body === undefined ? undefined : form ? (opts.body as FormData) : JSON.stringify(opts.body) });
     } catch {
       throw new ApiError(0, 'NETWORK', 'No connection.');
     }

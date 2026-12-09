@@ -64,6 +64,20 @@ describe('Money calls to Growtize (§8, /owner/money)', () => {
     ]);
   });
 
+  it('sends an expense with a receipt as multipart: data (the JSON) and receipt (the file)', async () => {
+    const body = { amount: '3500.00', headId: 26, paidFromAccountId: 3, ownerLenderAccountId: null, storeId: 1, date: '2026-12-09', note: 'Fuel', key: K };
+    const file = { uri: 'file:///r.jpg', name: 'receipt.jpg', type: 'image/jpeg' };
+    const append = jest.spyOn(FormData.prototype, 'append');
+    await m.recordExpense(body, file);
+    const [path, sent] = post.mock.calls[0];
+    expect(path).toBe('/owner/money/expenses');
+    expect(sent).toBeInstanceOf(FormData);
+    expect(append.mock.calls.map((c) => c[0])).toEqual(['data', 'receipt']);
+    expect(JSON.parse(append.mock.calls[0]![1] as unknown as string)).toEqual(body);
+    expect(append.mock.calls[1]![1]).toEqual(file);
+    append.mockRestore();
+  });
+
   it('puts a salary that changes no books', async () => {
     await m.setSalary(35, '30000.00');
     expect(put.mock.calls[0].slice(0, 2)).toEqual(['/owner/money/advances/35/salary', { salary: '30000.00' }]);

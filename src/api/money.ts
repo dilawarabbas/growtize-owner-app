@@ -128,10 +128,26 @@ export type RecordExpenseBody = Keyed & {
 
 export const getExpenses = (month: string, store: ExpenseStore) =>
   api.get<Expenses>(`${P}/expenses`, { query: { month, store: store ?? undefined }, demo: () => demo.expenses(month, store) });
-/** **F key**. */
+
 /** `documentId` null with `warning` when a receipt was sent but could not be kept; the expense stands (change 42). */
 export type RecordExpenseAnswer = { entryId: number; documentId: number | null; warning: string | null };
-export const recordExpense = (b: RecordExpenseBody) => api.post<RecordExpenseAnswer>(`${P}/expenses`, b, { demo: () => demo.recordExpense(b) });
+/** A receipt picked on the phone: PDF, JPG, PNG or WebP, at most 5 MB (§8.3). */
+export type ReceiptFile = { uri: string; name: string; type: string };
+export const RECEIPT_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+export const RECEIPT_MAX_BYTES = 5 * 1024 * 1024;
+
+/** §8.3 multipart: `data` is the JSON body as text, `receipt` the file. */
+export function expenseForm(b: RecordExpenseBody, receipt: ReceiptFile): FormData {
+  const f = new FormData();
+  f.append('data', JSON.stringify(b));
+  // React Native's FormData takes { uri, name, type } for a file on the phone
+  f.append('receipt', receipt as unknown as Blob);
+  return f;
+}
+
+/** **F key**. With a receipt the call is multipart; Growtize checks the file before anything is posted (change 42). */
+export const recordExpense = (b: RecordExpenseBody, receipt: ReceiptFile | null = null) =>
+  api.post<RecordExpenseAnswer>(`${P}/expenses`, receipt ? expenseForm(b, receipt) : b, { demo: () => demo.recordExpense(b, receipt) });
 
 /* ------------------------------------------------------------------ 8.4 staff advances */
 

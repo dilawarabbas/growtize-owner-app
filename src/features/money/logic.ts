@@ -1,6 +1,6 @@
-import type { DueBucket, IssueFilter, IssueState, MonthCheck, MoneyTodo } from '@/api/money';
+import type { DueBucket, IssueFilter, IssueState, MonthCheck, MoneyTodo, ReceiptFile } from '@/api/money';
 import type { Tone } from '@/ui/theme';
-import { REASON_MAX, REASON_MIN } from '@/api/money';
+import { REASON_MAX, REASON_MIN, RECEIPT_MAX_BYTES, RECEIPT_TYPES } from '@/api/money';
 
 /** Whole rupees throughout: these are for what the screens say, never for what is sent. */
 
@@ -82,3 +82,12 @@ export const BUCKET_LABEL: Record<DueBucket, string> = {
   later: 'Later',
   no_date: 'No pay-by date',
 };
+
+/** The picked photo as Growtize takes it, or why it cannot be sent. */
+export function toReceipt(a: { uri: string; fileName?: string | null; mimeType?: string; fileSize?: number }): ReceiptFile | string {
+  const type = a.mimeType ?? 'image/jpeg';
+  if (!RECEIPT_TYPES.includes(type)) return 'Use a JPG, PNG or WebP photo.';
+  if (a.fileSize !== undefined && a.fileSize > RECEIPT_MAX_BYTES) return 'That photo is over 5 MB. Take it again, a little further away.';
+  const ext = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : 'jpg';
+  return { uri: a.uri, name: a.fileName || `receipt.${ext}`, type };
+}

@@ -31,6 +31,7 @@ import type {
   RecordExpenseBody,
   RecordLoanAnswer,
   RecordLoanBody,
+  ReceiptFile,
   VersionAnswer,
 } from '../money';
 
@@ -193,7 +194,7 @@ export function expenses(month: string, store: ExpenseStore): Expenses {
   };
 }
 
-export function recordExpense(b: RecordExpenseBody): RecordExpenseAnswer {
+export function recordExpense(b: RecordExpenseBody, receipt: ReceiptFile | null = null): RecordExpenseAnswer {
   const n = needAmount(b.amount);
   const h = head(b.headId);
   if ((b.paidFromAccountId === null) === (b.ownerLenderAccountId === null)) refuse('Say who paid: an account or the owner.');
@@ -212,8 +213,8 @@ export function recordExpense(b: RecordExpenseBody): RecordExpenseAnswer {
     loanLines.unshift({ entryId, date: b.date, accountId: l.accountId, person: l.person, kind: 'lent', amount: money(n), other: h.name, memo: note });
   }
   const store = b.storeId === null ? 'Shared' : (STORES[b.storeId] ?? refuse('That store is not in the list.'));
-  expenseItems.unshift({ entryId, code: `V-${entryId}`, date: b.date, headId: h.id, head: h.name, storeId: b.storeId, store, paidFrom, description: note, amount: money(n), hasReceipt: false });
-  return { entryId, documentId: null, warning: null };
+  expenseItems.unshift({ entryId, code: `V-${entryId}`, date: b.date, headId: h.id, head: h.name, storeId: b.storeId, store, paidFrom, description: note, amount: money(n), hasReceipt: !!receipt });
+  return { entryId, documentId: receipt ? entryId : null, warning: null };
 }
 
 /* ------------------------------------------------------------------ salary advances */
