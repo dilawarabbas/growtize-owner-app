@@ -34,7 +34,8 @@ export default function TabsLayout() {
         options={{
           title: 'Approvals',
           tabBarIcon: ({ focused }) => <TabIcon name="approvals" focused={focused} />,
-          tabBarBadge: waiting ? waiting : undefined,
+          // the tab's badge is narrow: 1004 showed as "10…"
+          tabBarBadge: waiting ? (waiting > 99 ? '99+' : waiting) : undefined,
           tabBarBadgeStyle: { backgroundColor: colors.bad, fontFamily: fonts.bold, fontSize: 10 },
         }}
       />
