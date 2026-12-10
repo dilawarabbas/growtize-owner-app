@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { getCash, getMoneyTodo } from '@/api/money';
+import { getCash, getMoneyTodo, getWaitingPayments } from '@/api/money';
 import { date, dayLine, rsShort, toNumber } from '@/lib/format';
 import { Button, Card, CardHead, Pill, Row, Sheet, Stack } from '@/ui/components';
 import { T } from '@/ui/Text';
@@ -18,6 +18,8 @@ export function QuickActions({ approvals, courierPayments }: { approvals: number
   const todo = useQuery({ queryKey: ['money', 'todo'], queryFn: getMoneyTodo });
   const dues = todo.data ? todo.data.dues.overdue + todo.data.dues.thisWeek || undefined : undefined;
   const issues = todo.data?.issues.me || undefined;
+  const waiting = useQuery({ queryKey: ['money', 'pay', 'waiting'], queryFn: getWaitingPayments });
+  const toOk = waiting.data?.rows.length || undefined;
   const go = (href: Parameters<typeof router.push>[0]) => () => {
     setMore(false);
     router.push(href);
@@ -28,7 +30,7 @@ export function QuickActions({ approvals, courierPayments }: { approvals: number
         <TileRow>
           {[
             <ActionTile key="lend" icon="up" tone="green" label="Lend money" onPress={go({ pathname: '/money/loan', params: { kind: 'lent' } })} />,
-            <ActionTile key="exp" icon="receipt" tone="amber" label="Record expense" onPress={go('/money/expense')} />,
+            <ActionTile key="exp" icon="receipt" tone="amber" label="I paid something" onPress={go('/money/pay')} />,
             <ActionTile key="due" icon="card" tone="blue" label="Pay a due" badge={dues} onPress={go('/money/dues')} />,
             <ActionTile key="more" icon="dots" tone="grey" label="More" onPress={() => setMore(true)} />,
           ]}
@@ -43,7 +45,7 @@ export function QuickActions({ approvals, courierPayments }: { approvals: number
           {[
             <ActionTile key="a" icon="up" tone="green" label="Lend money" onPress={go({ pathname: '/money/loan', params: { kind: 'lent' } })} />,
             <ActionTile key="b" icon="down" tone="amber" label="Repayment" onPress={go({ pathname: '/money/loan', params: { kind: 'repaid' } })} />,
-            <ActionTile key="c" icon="receipt" tone="amber" label="Record expense" onPress={go('/money/expense')} />,
+            <ActionTile key="c" icon="receipt" tone="amber" label="I paid something" onPress={go('/money/pay')} />,
             <ActionTile key="d" icon="card" tone="blue" label="Pay a due" badge={dues} onPress={go('/money/dues')} />,
             <ActionTile key="e" icon="user" tone="blue" label="Salary advance" onPress={go('/money/advances')} />,
             <ActionTile key="f" icon="inbox" tone="green" label="Money received" onPress={go({ pathname: '/money/dues', params: { tab: 'receive' } })} />,
@@ -56,6 +58,7 @@ export function QuickActions({ approvals, courierPayments }: { approvals: number
         <Group title="Approve and confirm">
           {[
             <ActionTile key="a" icon="check" tone="green" label="Approvals" badge={approvals || undefined} onPress={go('/(tabs)/approvals')} />,
+            <ActionTile key="p" icon="receipt" tone="amber" label="Payments to OK" badge={toOk} onPress={go('/money/waiting')} />,
             <ActionTile key="b" icon="truck" tone="blue" label="Courier payment" badge={courierPayments || undefined} onPress={go({ pathname: '/(tabs)/couriers', params: { tab: 'payments' } })} />,
             <ActionTile key="c" icon="alert" tone="red" label="Money issues" badge={issues} onPress={go('/money/issues')} />,
             <ActionTile key="d" icon="calendar" tone="amber" label="Close the month" onPress={go(todo.data?.monthClose ? { pathname: '/money/close', params: { month: todo.data.monthClose.month } } : '/money/close')} />,
@@ -106,6 +109,25 @@ export function MoneyTodoCard() {
         <T v="sm" color={colors.fg2}>{parts.join(' · ')}</T>
       </Stack>
       <Button title="Open" onPress={() => router.push('/money/todo')} />
+    </Card>
+  );
+}
+
+/** Today's line for payments staff recorded that wait for an owner's OK (hidden when none). */
+export function PaymentsToOkCard() {
+  const q = useQuery({ queryKey: ['money', 'pay', 'waiting'], queryFn: getWaitingPayments });
+  const rows = q.data?.rows ?? [];
+  if (!rows.length) return null;
+  const total = rows.reduce((t, r) => t + toNumber(r.amount), 0);
+  const text = `${rows.length} staff payment${rows.length === 1 ? '' : 's'} wait for your OK`;
+  return (
+    <Card kind="amber" onPress={() => router.push('/money/waiting')} label={text} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <Stack gap={2} style={{ flex: 1 }}>
+        <T v="eyebrow" color="#6E4300">Payments to OK</T>
+        <T v="body" b>{text}</T>
+        <T v="sm" color={colors.fg2}>{`${rsShort(total)} in all`}</T>
+      </Stack>
+      <Button title="See them" onPress={() => router.push('/money/waiting')} />
     </Card>
   );
 }

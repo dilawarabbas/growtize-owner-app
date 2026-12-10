@@ -112,7 +112,7 @@ function Body({ d }: { d: Cash }) {
       )}
 
       <Grid cols={2}>
-        <Button title="Record expense" onPress={() => router.push('/money/expense')} />
+        <Button title="I paid something" onPress={() => router.push('/money/pay')} />
         <Button title="Owner loans" kind="secondary" onPress={() => router.push('/money/loans')} />
         <Button title="Count the cash" kind="secondary" onPress={() => router.push('/money/count')} />
         <Button title="Due to pay" kind="secondary" onPress={() => router.push('/money/dues')} />
