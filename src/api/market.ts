@@ -68,6 +68,14 @@ export type CompetitorRow = {
 export const suggestedBelowFloor = (a: { suggested: string | null; floor: string | null }) =>
   a.suggested !== null && a.floor !== null && toNumber(a.suggested) < toNumber(a.floor);
 
+/** What one sale at our price makes over the full cost: rupees, and as a share of our price (negative is a loss). */
+export function profitAtPrice(price: string, fullCost: string | null): { cost: number; amount: number; pct: number } | null {
+  const p = toNumber(price);
+  if (fullCost === null || p <= 0) return null;
+  const cost = toNumber(fullCost);
+  return { cost, amount: p - cost, pct: ((p - cost) / p) * 100 };
+}
+
 export type FlagCounts = Record<CompetitorFlag | 'no_comparable', number>;
 
 /** A size on the Market list: the report's row with the service's flags and its last 30 days' sales. */

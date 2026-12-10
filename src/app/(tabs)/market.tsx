@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { FLAG_LABEL, getMarket, getSites, sizeName, suggestedBelowFloor, type CompetitorFlag, type CompetitorSites, type MarketRow } from '@/api/market';
+import { FLAG_LABEL, getMarket, getSites, profitAtPrice, sizeName, suggestedBelowFloor, type CompetitorFlag, type CompetitorSites, type MarketRow } from '@/api/market';
 import { useStore } from '@/lib/stores';
-import { count, date, rs, rsShort, time } from '@/lib/format';
+import { count, date, pct, rs, rsShort, time, toNumber } from '@/lib/format';
 import { AppBar, Button, Empty, ErrorState, Grid, List, Loading, Pill, Row, Screen, Stack } from '@/ui/components';
 import { Icon } from '@/ui/Icon';
 import { StoreChips } from '@/ui/StoreChips';
@@ -185,10 +185,28 @@ export default function MarketScreen() {
   );
 }
 
+type Gain = ReturnType<typeof profitAtPrice>;
+
+/** "loss Rs 250 a sale (−9.1%)" / "profit Rs 200 a sale (20.0%)": the percent is of our price. */
+function gainText(g: NonNullable<Gain>): string {
+  const word = g.amount < 0 ? 'loss' : 'profit';
+  return `${word} ${rs(Math.abs(g.amount))} a sale (${g.pct < 0 ? '−' : ''}${pct(Math.abs(g.pct))})`;
+}
+
+const gainWords = (g: Gain) => (g ? `Our cost ${rs(g.cost)}, ${gainText(g)} of our price` : 'Our cost not set yet');
+
+/** Growtize's "below our cost" is about the market: its cheapest offer is under our full cost (not our own price). */
+function marketUnder(r: MarketRow): string | null {
+  if (!r.advice.belowOurCost || !r.advice.lowest || r.fullCost === null) return null;
+  return `Cheapest competitor ${rs(r.advice.lowest)} is ${rs(toNumber(r.fullCost) - toNumber(r.advice.lowest))} under our cost`;
+}
+
 function MarketItemRow({ r, first, on, onToggle, filter }: { r: MarketRow; first: boolean; on: boolean; onToggle: () => void; filter: Filter }) {
   const name = sizeName(r);
   const p = pill(r, filter);
   const canTick = !!r.advice.suggested;
+  const gain = profitAtPrice(r.price, r.fullCost);
+  const under = marketUnder(r);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'flex-start', borderTopWidth: first ? 0 : 1, borderTopColor: colors.sunk }}>
       <Pressable
@@ -205,7 +223,7 @@ function MarketItemRow({ r, first, on, onToggle, filter }: { r: MarketRow; first
       </Pressable>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${name}, ${p.text}. Ours ${rs(r.price)}, lowest ${rs(r.advice.lowest)}, median ${rs(r.advice.median)}, suggested ${rs(r.advice.suggested)}${suggestedBelowFloor(r.advice) ? ', below your floor' : ''}. ${rs(r.sales30.amount)} sold in 30 days. Opens the size.`}
+        accessibilityLabel={`${name}, ${p.text}. Ours ${rs(r.price)}, lowest ${rs(r.advice.lowest)}, median ${rs(r.advice.median)}, suggested ${rs(r.advice.suggested)}${suggestedBelowFloor(r.advice) ? ', below your floor' : ''}. ${gainWords(gain)}.${under ? ` ${under}.` : ''} ${rs(r.sales30.amount)} sold in 30 days. Opens the size.`}
         onPress={() => router.push({ pathname: '/market/[id]', params: { id: String(r.catalogItemId) } })}
         style={({ pressed }) => [{ flex: 1, paddingVertical: 12, paddingRight: 16, gap: 3 }, pressed && { backgroundColor: colors.surface2 }]}
       >
@@ -218,6 +236,11 @@ function MarketItemRow({ r, first, on, onToggle, filter }: { r: MarketRow; first
           <T v="xs" b color={colors.fg}>{rs(r.price)}</T>
           {` · lowest ${r.advice.lowest ? rs(r.advice.lowest) : '–'} · median ${r.advice.median ? rs(r.advice.median) : '–'}`}
         </T>
+        <T v="xs" muted>
+          {gain ? `Our cost ${rs(gain.cost)} · ` : 'Our cost not set yet'}
+          {gain ? <T v="xs" b tone={gain.amount < 0 ? 'bad' : 'ok'}>{gainText(gain)}</T> : null}
+        </T>
+        {under ? <T v="xs" tone="bad">{under}</T> : null}
         <Row between>
           <T v="xs" muted>
             {'Suggested '}

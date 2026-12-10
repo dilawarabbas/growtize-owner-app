@@ -3,8 +3,8 @@ import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import { cachedSizes, decideMatch, getMarketSize, packText, POSITION_LABEL, sizeName, suggestedBelowFloor, type CompetitorOffer, type CompetitorRow } from '@/api/market';
-import { count, date, rs, rsShort, time, toNumber } from '@/lib/format';
+import { cachedSizes, decideMatch, getMarketSize, packText, POSITION_LABEL, profitAtPrice, sizeName, suggestedBelowFloor, type CompetitorOffer, type CompetitorRow } from '@/api/market';
+import { count, date, pct, rs, rsShort, time, toNumber } from '@/lib/format';
 import { AppBar, Button, Card, Empty, ErrorState, Loading, Pill, Row, Screen, Stack } from '@/ui/components';
 import { Legend } from '@/ui/charts';
 import { T } from '@/ui/Text';
@@ -138,12 +138,19 @@ function Costs({ r }: { r: CompetitorRow }) {
   }
   const full = toNumber(r.fullCost);
   const floor = r.advice.floor === null ? null : toNumber(r.advice.floor);
+  const gain = profitAtPrice(r.price, r.fullCost)!;
+  const loss = gain.amount < 0;
   const floorLabel = floor === null ? null : floor === full ? 'Floor (full cost: never a loss)' : `Floor (full cost + ${Math.round((floor / full - 1) * 100)}%)`;
   const rows: Cell[][] = [
     [{ text: 'Goods', muted: true }, { text: r.costs.purchase === null ? '–' : rs(r.costs.purchase) }],
     [{ text: 'Packing', muted: true }, { text: rs(r.costs.packing) }],
     [{ text: 'Other (wastage, shipping in, overhead)', muted: true }, { text: rs(r.costs.other) }],
     [{ text: 'Full cost', bold: true }, { text: rs(full), bold: true }],
+    [{ text: 'Our price' }, { text: rs(r.price) }],
+    [
+      { text: `${loss ? 'Loss' : 'Profit'} a sale (${loss ? '−' : ''}${pct(Math.abs(gain.pct))} of our price)`, bold: true, tone: loss ? 'bad' : 'ok' },
+      { text: rs(Math.abs(gain.amount)), bold: true, tone: loss ? 'bad' : 'ok' },
+    ],
     ...(floorLabel && floor !== null ? [[{ text: floorLabel }, { text: rs(floor) }]] : []),
     ...(r.advice.beatCheapest ? [[{ text: 'Price to beat the cheapest' }, { text: rs(r.advice.beatCheapest) }]] : []),
   ];
