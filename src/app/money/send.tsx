@@ -1,42 +1,151 @@
 import { useState } from 'react';
 import { router } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { confirmSend, getBeneficiaries, getSendFee, getSendPayment, isSendCode, MEMO_MAX, sendMoney, type Beneficiaries, type SendPayment } from '@/api/money';
-import { rs, toNumber } from '@/lib/format';
+import { confirmSend, getBeneficiaries, getSendFee, getSendPayment, getSendPin, isSendCode, MEMO_MAX, PIN_LENGTH, pinProblem, sendMoney, setSendPin, type Beneficiaries, type SendPayment, type SendPin } from '@/api/money';
+import { date, rs, time, toNumber } from '@/lib/format';
 import { Field } from '@/features/couriers/ui';
+import { PinPad } from '@/features/money/PinPad';
 import { AmountField, ChoiceChips, ErrorNote, FootNote, rupees, useKey } from '@/features/money/ui';
-import { AppBar, Button, Card, ErrorState, KV, Loading, Screen, Stack } from '@/ui/components';
+import { AppBar, Button, Card, ErrorState, KV, Loading, Screen, Sheet, Stack } from '@/ui/components';
 import { T } from '@/ui/Text';
 
 /**
  * Send money from the LogiPay wallet (§8.10): pick a beneficiary, see the wallet's fee, send with the fingerprint; the
  * wallet texts the owner a code, which confirms it. Growtize books the payment when the wallet pays it out.
+ * Every payment also needs the owner's 6-digit transfer PIN (growtize-node #193): set it first; 5 wrong in a row lock
+ * sending for 30 minutes.
  */
+const PIN_KEY = ['money', 'send', 'pin'];
+
 export default function SendMoneyScreen() {
   const q = useQuery({ queryKey: ['money', 'send', 'beneficiaries'], queryFn: getBeneficiaries });
+  const pin = useQuery({ queryKey: PIN_KEY, queryFn: getSendPin });
   const [payment, setPayment] = useState<SendPayment | null>(null);
+  const [changing, setChanging] = useState(false);
+  const p = pin.data;
   return (
     <Screen white header={<AppBar title="Send money" sub="From the LogiPay wallet" />}>
-      {q.isPending ? <Loading /> : null}
-      {q.isError ? (
+      {q.isPending || pin.isPending ? <Loading /> : null}
+      {pin.isError && !payment ? <ErrorState error={pin.error} onRetry={() => pin.refetch()} /> : null}
+      {p && !payment && p.lockedUntil ? <Locked until={p.lockedUntil} /> : null}
+      {p && !payment && !p.lockedUntil && (!p.set || changing) ? <SetPinForm pin={p} onDone={() => setChanging(false)} onCancel={p.set ? () => setChanging(false) : undefined} /> : null}
+      {q.isError && p?.set && !p.lockedUntil && !changing ? (
         <Stack>
           <ErrorState error={q.error} onRetry={() => q.refetch()} />
           <FootNote>The wallet is connected with its PIN in the portal (Money › LogiPay wallet).</FootNote>
         </Stack>
       ) : null}
-      {q.data && !payment ? <SendForm d={q.data} onSent={setPayment} /> : null}
+      {q.data && p?.set && !p.lockedUntil && !changing && !payment ? <SendForm d={q.data} pinState={p} onSent={setPayment} onChangePin={() => setChanging(true)} /> : null}
       {payment ? (payment.status === 'code_sent' ? <CodeStep payment={payment} onDone={setPayment} /> : <Result payment={payment} />) : null}
     </Screen>
   );
 }
 
-function SendForm({ d, onSent }: { d: Beneficiaries; onSent: (p: SendPayment) => void }) {
+function Locked({ until }: { until: string }) {
+  return (
+    <Card kind="rose">
+      <T v="h2" accessibilityRole="header">{`Sending money is locked until ${date(until)} ${time(until)}`}</T>
+      <T v="sm" muted>After 5 wrong transfer PINs or passwords. Growtize has e-mailed you about it.</T>
+    </Card>
+  );
+}
+
+const triesText = (n: number) => `${n} ${n === 1 ? 'try' : 'tries'} left before sending is locked for 30 minutes.`;
+
+/**
+ * Set the PIN on the app's own keypad (no text field, so Android's password manager never sees it): new PIN, the same
+ * again, then the proof: the Growtize password the first time; to change it, the current PIN or the password.
+ */
+function SetPinForm({ pin, onDone, onCancel }: { pin: SendPin; onDone: () => void; onCancel?: () => void }) {
+  const qc = useQueryClient();
+  const [step, setStep] = useState<'new' | 'again' | 'proof'>('new');
+  const [next, setNext] = useState('');
+  const [again, setAgain] = useState('');
+  const [mismatch, setMismatch] = useState(false);
+  const [current, setCurrent] = useState('');
+  const [password, setPassword] = useState('');
+  const [usePassword, setUsePassword] = useState(!pin.set);
+  const problem = next.length === PIN_LENGTH ? pinProblem(next) : null;
+  const proof = usePassword ? password.length > 0 : current.length === PIN_LENGTH;
+  const save = useMutation({
+    mutationFn: () => setSendPin({ pin: next, ...(usePassword ? { password } : { currentPin: current }) }),
+    onSuccess: (p) => {
+      qc.setQueryData(PIN_KEY, p);
+      onDone();
+    },
+    onError: () => {
+      setCurrent('');
+      setPassword('');
+      void qc.invalidateQueries({ queryKey: PIN_KEY });
+    },
+  });
+  const startAgain = () => {
+    setNext('');
+    setAgain('');
+    setStep('new');
+  };
+  return (
+    <Stack gap={16}>
+      <Stack gap={4}>
+        <T v="h2" accessibilityRole="header">{pin.set ? 'Change your transfer PIN' : 'Set your transfer PIN'}</T>
+        <T v="sm" muted>Every payment from the wallet asks for these 6 digits as well as your fingerprint. The same PIN works on the web.</T>
+      </Stack>
+      {step === 'new' ? (
+        <PinPad
+          label="Choose a new 6-digit PIN"
+          value={next}
+          onChange={(v) => {
+            setMismatch(false);
+            setNext(v);
+            if (v.length === PIN_LENGTH && !pinProblem(v)) setStep('again');
+          }}
+          help={problem ?? (mismatch ? 'The two PINs were not the same. Choose it again.' : undefined)}
+          helpTone={problem || mismatch ? 'bad' : undefined}
+        />
+      ) : null}
+      {step === 'again' ? (
+        <PinPad
+          label="The new PIN again"
+          value={again}
+          onChange={(v) => {
+            setAgain(v);
+            if (v.length < PIN_LENGTH) return;
+            if (v === next) setStep('proof');
+            else {
+              setMismatch(true);
+              startAgain();
+            }
+          }}
+        />
+      ) : null}
+      {step === 'proof' ? (
+        <Stack gap={16}>
+          {usePassword ? (
+            <Field label="Growtize password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="off" importantForAutofill="no" autoCapitalize="none" />
+          ) : (
+            <PinPad label="Your current PIN" value={current} onChange={(v) => { if (save.error) save.reset(); setCurrent(v); }} />
+          )}
+          {pin.set ? <Button title={usePassword ? 'Use my current PIN instead' : 'Forgot it? Use my Growtize password'} kind="text" full onPress={() => { setUsePassword(!usePassword); setCurrent(''); setPassword(''); }} /> : null}
+          {pin.triesLeft < 5 ? <T v="xs" tone="bad">{triesText(pin.triesLeft)}</T> : null}
+          <ErrorNote error={save.error} />
+          <Button title={pin.set ? 'Change PIN with fingerprint' : 'Set PIN with fingerprint'} icon="fingerprint" full busy={save.isPending} disabled={!proof} onPress={() => save.mutate()} />
+          <Button title="Choose the PIN again" kind="text" full onPress={startAgain} />
+        </Stack>
+      ) : null}
+      {onCancel ? <Button title="Keep the current PIN" kind="text" full onPress={onCancel} /> : null}
+    </Stack>
+  );
+}
+
+function SendForm({ d, pinState, onSent, onChangePin }: { d: Beneficiaries; pinState: SendPin; onSent: (p: SendPayment) => void; onChangePin: () => void }) {
+  const qc = useQueryClient();
   const payable = d.rows.filter((r) => r.payable);
   const blocked = d.rows.filter((r) => !r.payable);
   const [to, setTo] = useState<number | null>(payable[0]?.id ?? null);
   const [amount, setAmount] = useState('');
   const [bookTo, setBookTo] = useState<number | null>(null);
   const [memo, setMemo] = useState('');
+  const [pin, setPin] = useState('');
   const { key } = useKey();
 
   const who = payable.find((r) => r.id === to);
@@ -59,11 +168,20 @@ function SendForm({ d, onSent }: { d: Beneficiaries; onSent: (p: SendPayment) =>
           : undefined;
   const short = balance !== null && total !== null && total > balance;
   const needsAccount = !!who && !who.own;
+  const [asking, setAsking] = useState(false);
   const ready = !!who && amountText !== null && !short && (!needsAccount || bookTo !== null);
 
   const send = useMutation({
-    mutationFn: () => sendMoney({ beneficiaryId: who!.id, amount: amountText!, accountId: needsAccount ? bookTo : null, memo: memo.trim(), key }),
-    onSuccess: onSent,
+    mutationFn: () => sendMoney({ beneficiaryId: who!.id, amount: amountText!, accountId: needsAccount ? bookTo : null, memo: memo.trim(), pin, key }),
+    onSuccess: (p) => {
+      setPin('');
+      onSent(p);
+    },
+    // a refused start frees the key: the PIN is typed again (never kept) and the same key goes on; a lock shows itself
+    onError: () => {
+      setPin('');
+      void qc.invalidateQueries({ queryKey: PIN_KEY });
+    },
   });
 
   if (!payable.length) {
@@ -108,10 +226,44 @@ function SendForm({ d, onSent }: { d: Beneficiaries; onSent: (p: SendPayment) =>
       ) : who ? (
         <T v="xs" muted>To your own bank: booked from the wallet Statement as a transfer to yourself.</T>
       ) : null}
-      <Field label="Note" value={memo} onChangeText={setMemo} placeholder="e.g. December spices" maxLength={MEMO_MAX} />
-      <ErrorNote error={send.error} />
-      <Button title={n && n > 0 ? `Send ${rs(n)} with fingerprint` : 'Send with fingerprint'} icon="fingerprint" full busy={send.isPending} disabled={!ready} onPress={() => send.mutate()} />
+      <Field label="Note" value={memo} onChangeText={setMemo} placeholder="e.g. December spices" maxLength={MEMO_MAX} autoComplete="off" />
+      <Button title={n && n > 0 ? `Send ${rs(n)}` : 'Send'} full disabled={!ready} onPress={() => setAsking(true)} />
+      {asking && who && amountText !== null ? (
+        <Sheet
+          visible
+          label="Enter your transfer PIN"
+          onClose={() => {
+            if (send.isPending) return;
+            setPin('');
+            send.reset();
+            setAsking(false);
+          }}
+        >
+          <Stack gap={14}>
+            <Stack gap={2}>
+              <T v="eyebrow">Sending</T>
+              <T v="kpi">{rs(fee.data?.total ?? amountText)}</T>
+              <T v="sm">{`to ${who.title}`}</T>
+              <T v="xs" muted>{`${who.bank} ${who.account}${fee.data?.fee != null ? ` · wallet fee ${rs(fee.data.fee)}` : ''}${needsAccount ? ` · booked to ${d.bookTo.find((a) => a.id === bookTo)?.name ?? ''}` : ''}`}</T>
+            </Stack>
+            <PinPad
+              label="Your transfer PIN"
+              value={pin}
+              disabled={send.isPending}
+              onChange={(v) => {
+                if (send.error) send.reset();
+                setPin(v);
+              }}
+              help={pinState.triesLeft < 5 ? triesText(pinState.triesLeft) : undefined}
+              helpTone={pinState.triesLeft < 5 ? 'bad' : undefined}
+            />
+            <ErrorNote error={send.error} />
+            <Button title={`Send ${rs(n!)} with fingerprint`} icon="fingerprint" full busy={send.isPending} disabled={pin.length !== PIN_LENGTH} onPress={() => send.mutate()} />
+          </Stack>
+        </Sheet>
+      ) : null}
       <FootNote>The wallet then texts a code to your phone; nothing leaves the wallet until you type it here.</FootNote>
+      <Button title="Change your transfer PIN" kind="text" full onPress={onChangePin} />
     </Stack>
   );
 }

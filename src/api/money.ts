@@ -386,9 +386,37 @@ export type SendPayment = {
   error: string | null;
   createdAt: string;
 };
-/** `accountId` is needed for anyone but `own`; `memo` ≤ 200. */
-export type SendBody = Keyed & { beneficiaryId: number; amount: string; accountId: number | null; memo: string };
+/** `accountId` is needed for anyone but `own`; `memo` ≤ 200; `pin`: the transfer PIN (never kept on the phone). */
+export type SendBody = Keyed & { beneficiaryId: number; amount: string; accountId: number | null; memo: string; pin: string };
 export const MEMO_MAX = 200;
+
+/**
+ * The transfer PIN (growtize-node #193): 6 digits, asked for every payment as well as the fingerprint. `set: false` →
+ * set it first; `lockedUntil` (ISO) → sending is locked after 5 wrong PINs or passwords.
+ */
+export type SendPin = { set: boolean; lockedUntil: string | null; triesLeft: number };
+/** First time: `password` (the Growtize password). To change it: `currentPin` or `password`. */
+export type SetPinBody = { pin: string; password?: string; currentPin?: string };
+export const PIN_LENGTH = 6;
+
+/** Growtize's own PIN rules, checked here so a typo does not cost a fingerprint or a try. */
+export function pinProblem(pin: string): string | null {
+  if (!/^\d{6}$/.test(pin)) return 'The transfer PIN is 6 digits.';
+  if (/^(\d)\1{5}$/.test(pin)) return 'Choose a PIN that is not all one digit or a run like 123456.';
+  const steps = [...pin].slice(1).map((d, i) => Number(d) - Number(pin[i]));
+  if (steps.every((x) => x === 1) || steps.every((x) => x === -1)) return 'Choose a PIN that is not all one digit or a run like 123456.';
+  return null;
+}
+
+/** One press on the in-app PIN keypad: a digit is added (6 at most), `del` takes the last one off. */
+export function pressPinKey(pin: string, key: string): string {
+  if (key === 'del') return pin.slice(0, -1);
+  return /^\d$/.test(key) && pin.length < PIN_LENGTH ? pin + key : pin;
+}
+
+export const getSendPin = () => api.get<SendPin>(`${P}/send/pin`, { demo: () => demo.sendPin() });
+/** **F1**: a fresh fingerprint for this call. A wrong current PIN or password is a 409 and costs a try. */
+export const setSendPin = (b: SetPinBody) => api.post<SendPin>(`${P}/send/pin`, b, { freshFingerprint: true, demo: () => demo.setSendPin(b) });
 
 export const getBeneficiaries = () => api.get<Beneficiaries>(`${P}/send/beneficiaries`, { demo: () => demo.beneficiaries() });
 export const getSendFee = (beneficiaryId: number, amount: string) =>

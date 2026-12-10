@@ -58,9 +58,13 @@ describe('Money sample data (demo mode only)', () => {
 });
 
 describe('Send money sample (demo mode only)', () => {
+  beforeAll(() => {
+    demo.resetSendPin();
+    demo.setSendPin({ pin: '583920', password: 'secret' });
+  });
   it('texts a code, refuses a wrong one, sends on the right one, and the same key sends nothing new', () => {
     const before = Number(demo.cash().wallet!.walletBalance);
-    const body = { beneficiaryId: 302, amount: '15000.00', accountId: 31, memo: 'Spices', key: 'send-key-1' };
+    const body = { beneficiaryId: 302, amount: '15000.00', accountId: 31, memo: 'Spices', pin: '583920', key: 'send-key-1' };
     const p = demo.sendMoney(body);
     expect(p).toMatchObject({ status: 'code_sent', fee: '25.00', accountName: 'Suppliers payable' });
     expect(demo.sendMoney(body).id).toBe(p.id);
@@ -73,8 +77,8 @@ describe('Send money sample (demo mode only)', () => {
   });
 
   it('refuses a payee the wallet has not confirmed, and a payment with no account to book to', () => {
-    expect(() => demo.sendMoney({ beneficiaryId: 304, amount: '100.00', accountId: 31, memo: '', key: 'send-key-2' })).toThrow(/Beneficiary Management/);
-    expect(() => demo.sendMoney({ beneficiaryId: 303, amount: '100.00', accountId: null, memo: '', key: 'send-key-3' })).toThrow(/account/);
+    expect(() => demo.sendMoney({ beneficiaryId: 304, amount: '100.00', accountId: 31, memo: '', pin: '583920', key: 'send-key-2' })).toThrow(/Beneficiary Management/);
+    expect(() => demo.sendMoney({ beneficiaryId: 303, amount: '100.00', accountId: null, memo: '', pin: '583920', key: 'send-key-3' })).toThrow(/account/);
   });
 
   it('books a payment made in the wallet once, and refuses anything else', () => {
@@ -85,5 +89,25 @@ describe('Send money sample (demo mode only)', () => {
     expect(() => demo.bookPayout('T90037', { accountId: 25, memo: null, key: 'book-key-2' })).toThrow(/Booked already/);
     expect(() => demo.bookPayout('T88710', { accountId: 25, memo: null, key: 'book-key-3' })).toThrow();
     expect(() => demo.bookPayout('nope', { accountId: 25, memo: null, key: 'book-key-4' })).toThrow(/not a payment out/);
+  });
+});
+
+describe('Transfer PIN sample (demo mode only)', () => {
+  it('needs a PIN set with the password, counts wrong PINs, locks on the 5th and a right PIN starts again', () => {
+    const send = (pin: string, key: string) => demo.sendMoney({ beneficiaryId: 302, amount: '100.00', accountId: 31, memo: '', pin, key });
+    demo.resetSendPin();
+    expect(demo.sendPin()).toEqual({ set: false, lockedUntil: null, triesLeft: 5 });
+    expect(() => send('583920', 'pin-key-0')).toThrow(/Set your transfer PIN first/);
+    expect(() => demo.setSendPin({ pin: '583920' })).toThrow(/password/);
+    expect(demo.setSendPin({ pin: '583920', password: 'secret' }).set).toBe(true);
+    expect(() => send('111222', 'pin-key-1')).toThrow(/4 tries left/);
+    // a refused start frees the key: the same key with the right PIN goes on
+    expect(send('583920', 'pin-key-1').status).toBe('code_sent');
+    expect(demo.sendPin().triesLeft).toBe(5);
+    for (let i = 0; i < 4; i++) expect(() => send('111222', `pin-key-w${i}`)).toThrow(/not right/);
+    expect(() => send('111222', 'pin-key-w5')).toThrow(/locked for 30 minutes/);
+    expect(demo.sendPin().lockedUntil).not.toBeNull();
+    expect(() => send('583920', 'pin-key-2')).toThrow(/locked until/);
+    demo.resetSendPin();
   });
 });
