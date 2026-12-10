@@ -393,10 +393,11 @@ export const MEMO_MAX = 200;
 export const getBeneficiaries = () => api.get<Beneficiaries>(`${P}/send/beneficiaries`, { demo: () => demo.beneficiaries() });
 export const getSendFee = (beneficiaryId: number, amount: string) =>
   api.get<SendFee>(`${P}/send/fee`, { query: { beneficiaryId, amount }, demo: () => demo.sendFee(beneficiaryId, amount) });
-/** **F key**: the wallet texts the owner a code (`code_sent`); the same key answers the same payment, with no new code. */
-export const sendMoney = (b: SendBody) => api.post<SendPayment>(`${P}/send`, b, { demo: () => demo.sendMoney(b) });
-/** **F**: `code` as texted (4–8 digits). A wrong code is a 409 and the payment stays `code_sent`. Never keep the code. */
-export const confirmSend = (id: number, code: string) => api.post<SendPayment>(`${P}/send/${id}/confirm`, { code }, { demo: () => demo.confirmSend(id, code) });
+/** **F key**, a fresh fingerprint every time: the wallet texts the owner a code (`code_sent`); the same key answers the same payment. */
+export const sendMoney = (b: SendBody) => api.post<SendPayment>(`${P}/send`, b, { freshFingerprint: true, demo: () => demo.sendMoney(b) });
+/** **F**, a fresh fingerprint every time: `code` as texted (4–8 digits). A wrong code is a 409 and stays `code_sent`. Never keep the code. */
+export const confirmSend = (id: number, code: string) =>
+  api.post<SendPayment>(`${P}/send/${id}/confirm`, { code }, { freshFingerprint: true, demo: () => demo.confirmSend(id, code) });
 export const getSendPayment = (id: number) => api.get<SendPayment>(`${P}/send/${id}`, { demo: () => demo.sendPayment(id) });
 
 /** 4–8 digits, as the wallet texts it. */

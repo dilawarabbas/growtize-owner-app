@@ -114,6 +114,8 @@ describe('Send money and money out of the wallet (§8.10)', () => {
       ['/owner/money/send/5001/confirm', { code: '123456' }],
       ['/owner/money/payments-out/T%209%2F1/book', { accountId: 25, memo: null, key: K }],
     ]);
+    // every transfer and every confirm asks for the fingerprint again (owner, 10-12-2026); booking does not move money
+    expect(post.mock.calls.map((c) => c[2]?.freshFingerprint)).toEqual([true, true, undefined]);
   });
 
   it('takes a texted code of 4 to 8 digits only', () => {

@@ -131,6 +131,28 @@ describe('the API client', () => {
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ version: 3 });
   });
 
+  it('asks for a fresh fingerprint before a call that needs one every time, even when the session is trusted', async () => {
+    fetchMock.mockResolvedValue(json(200, { status: 'code_sent' }));
+    hooks.stepUp.mockResolvedValue(undefined);
+    await api.post('/owner/money/send', { amount: '1.00' }, { freshFingerprint: true });
+    await api.post('/owner/money/send', { amount: '2.00' }, { freshFingerprint: true });
+    expect(hooks.stepUp).toHaveBeenCalledTimes(2);
+    expect(hooks.stepUp.mock.invocationCallOrder[0]!).toBeLessThan(fetchMock.mock.invocationCallOrder[0]!);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends nothing when that fresh fingerprint is cancelled', async () => {
+    hooks.stepUp.mockRejectedValue(new ApiError(403, 'FINGERPRINT_CANCELLED', 'Cancelled.'));
+    await expect(api.post('/owner/money/send/5/confirm', { code: '123456' }, { freshFingerprint: true })).rejects.toMatchObject({ code: 'FINGERPRINT_CANCELLED' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not ask for the fingerprint on a call that does not need it', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, {}));
+    await api.post('/owner/money/payments-out/T1/book', { accountId: 1 });
+    expect(hooks.stepUp).not.toHaveBeenCalled();
+  });
+
   it('does not retry when the fingerprint is cancelled', async () => {
     fetchMock.mockResolvedValueOnce(json(403, { code: 'FINGERPRINT_NEEDED' }));
     hooks.stepUp.mockRejectedValue(new ApiError(403, 'FINGERPRINT_CANCELLED', 'Cancelled.'));
