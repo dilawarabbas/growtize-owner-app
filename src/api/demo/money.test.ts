@@ -56,3 +56,34 @@ describe('Money sample data (demo mode only)', () => {
     expect(demo.todo().monthClose).toBeNull();
   });
 });
+
+describe('Send money sample (demo mode only)', () => {
+  it('texts a code, refuses a wrong one, sends on the right one, and the same key sends nothing new', () => {
+    const before = Number(demo.cash().wallet!.walletBalance);
+    const body = { beneficiaryId: 302, amount: '15000.00', accountId: 31, memo: 'Spices', key: 'send-key-1' };
+    const p = demo.sendMoney(body);
+    expect(p).toMatchObject({ status: 'code_sent', fee: '25.00', accountName: 'Suppliers payable' });
+    expect(demo.sendMoney(body).id).toBe(p.id);
+    expect(() => demo.confirmSend(p.id, '000000')).toThrow(/not right/);
+    expect(demo.sendPayment(p.id).status).toBe('code_sent');
+    expect(demo.confirmSend(p.id, demo.DEMO_SEND_CODE).status).toBe('sent');
+    expect(() => demo.confirmSend(p.id, demo.DEMO_SEND_CODE)).toThrow(/sent already/);
+    expect(Number(demo.cash().wallet!.walletBalance)).toBe(before - 15025);
+    expect(demo.paymentsOut(1).rows[0]).toMatchObject({ txnId: null, state: 'on_its_way', to: 'Al-Sajid Pansar' });
+  });
+
+  it('refuses a payee the wallet has not confirmed, and a payment with no account to book to', () => {
+    expect(() => demo.sendMoney({ beneficiaryId: 304, amount: '100.00', accountId: 31, memo: '', key: 'send-key-2' })).toThrow(/Beneficiary Management/);
+    expect(() => demo.sendMoney({ beneficiaryId: 303, amount: '100.00', accountId: null, memo: '', key: 'send-key-3' })).toThrow(/account/);
+  });
+
+  it('books a payment made in the wallet once, and refuses anything else', () => {
+    const before = demo.paymentsOut(1).toBook;
+    const v = demo.bookPayout('T90037', { accountId: 25, memo: null, key: 'book-key-1' });
+    expect(demo.bookPayout('T90037', { accountId: 25, memo: null, key: 'book-key-1' })).toEqual(v);
+    expect(demo.paymentsOut(1).toBook).toBe(before - 1);
+    expect(() => demo.bookPayout('T90037', { accountId: 25, memo: null, key: 'book-key-2' })).toThrow(/Booked already/);
+    expect(() => demo.bookPayout('T88710', { accountId: 25, memo: null, key: 'book-key-3' })).toThrow();
+    expect(() => demo.bookPayout('nope', { accountId: 25, memo: null, key: 'book-key-4' })).toThrow(/not a payment out/);
+  });
+});

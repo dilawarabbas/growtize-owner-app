@@ -88,3 +88,39 @@ describe('Money calls to Growtize (§8, /owner/money)', () => {
     expect(m.isSupplierBill({ id: 72 } as m.Due)).toBe(false);
   });
 });
+
+describe('Send money and money out of the wallet (§8.10)', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('reads the beneficiaries, the fee, a payment and the payments-out log', async () => {
+    await m.getBeneficiaries();
+    await m.getSendFee(302, '15000.00');
+    await m.getSendPayment(5001);
+    await m.getPaymentsOut(2);
+    expect(get.mock.calls.map((c) => [c[0], c[1]?.query])).toEqual([
+      ['/owner/money/send/beneficiaries', undefined],
+      ['/owner/money/send/fee', { beneficiaryId: 302, amount: '15000.00' }],
+      ['/owner/money/send/5001', undefined],
+      ['/owner/money/payments-out', { page: 2 }],
+    ]);
+  });
+
+  it('sends with a key, confirms with the code alone, and books a payout by its Statement id', async () => {
+    await m.sendMoney({ beneficiaryId: 302, amount: '15000.00', accountId: 31, memo: 'Spices', key: K });
+    await m.confirmSend(5001, '123456');
+    await m.bookPayout('T 9/1', { accountId: 25, memo: null, key: K });
+    expect(post.mock.calls.map((c) => [c[0], c[1]])).toEqual([
+      ['/owner/money/send', { beneficiaryId: 302, amount: '15000.00', accountId: 31, memo: 'Spices', key: K }],
+      ['/owner/money/send/5001/confirm', { code: '123456' }],
+      ['/owner/money/payments-out/T%209%2F1/book', { accountId: 25, memo: null, key: K }],
+    ]);
+  });
+
+  it('takes a texted code of 4 to 8 digits only', () => {
+    expect(m.isSendCode('1234')).toBe(true);
+    expect(m.isSendCode(' 12345678 ')).toBe(true);
+    expect(m.isSendCode('123')).toBe(false);
+    expect(m.isSendCode('123456789')).toBe(false);
+    expect(m.isSendCode('12a4')).toBe(false);
+  });
+});

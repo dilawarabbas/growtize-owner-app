@@ -78,8 +78,11 @@ function Body({ d }: { d: Cash }) {
       {w ? (
         <Card>
           <Row between>
-            <T v="eyebrow">{w.account ?? 'LogiPay wallet'}</T>
-            {w.at ? <T v="xs" muted>{`read ${time(w.at)}`}</T> : null}
+            <Stack gap={0} style={{ flex: 1 }}>
+              <T v="eyebrow">{w.account ?? 'LogiPay wallet'}</T>
+              {w.at ? <T v="xs" muted>{`read ${time(w.at)}`}</T> : null}
+            </Stack>
+            <Button title="Send money" icon="up" onPress={() => router.push('/money/send')} />
           </Row>
           <Row between>
             <T v="kpi">{rs(walletNow)}</T>
@@ -100,6 +103,7 @@ function Body({ d }: { d: Cash }) {
           ) : (
             <T v="xs" tone="ok" b>Matches the books</T>
           )}
+          <Button title="Money out of the wallet" kind="secondary" full onPress={() => router.push('/money/payments-out')} />
         </Card>
       ) : (
         <Card tight>
