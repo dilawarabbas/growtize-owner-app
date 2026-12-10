@@ -350,3 +350,79 @@ export const getCashCount = (account?: number) =>
   api.get<CashCount>(`${P}/cash-count`, { query: { account }, demo: () => demo.cashCount(account) });
 /** Posts nothing: a difference raises a money issue. No fingerprint. */
 export const saveCashCount = (b: CashCountBody) => api.post<CashCountRow>(`${P}/cash-count`, b, { demo: () => demo.saveCashCount(b) });
+
+/* ------------------------------------------------------------------ 8.10 send money and money out of the LogiPay wallet */
+
+/**
+ * §8.10 (growtize-node d18b026d, PR #192). Every route answers 409 "The LogiPay wallet is not set up." / "Connect the
+ * LogiPay wallet with your PIN first …" while the wallet cannot pay: the screens show that text and send the owner to
+ * the portal. 502 COURIER_UNAVAILABLE: LogiPay did not answer; trying again is safe.
+ */
+
+/** `own`: the owner's own bank (no account to book to). `payable: false` cannot be picked; `why` says why. */
+export type Beneficiary = { id: number; title: string; bank: string; account: string; own: boolean; payable: boolean; why: string | null };
+/** `balance`: what the wallet can pay now. `bookTo`: the accounts a payment can be booked to. */
+export type Beneficiaries = { rows: Beneficiary[]; balance: string | null; bookTo: IdName[] };
+export type SendFee = { fee: string | null; total: string | null };
+
+export type SendStatus = 'code_sent' | 'under_review' | 'sent' | 'paid' | 'failed';
+export type SendPayment = {
+  id: number;
+  status: SendStatus;
+  beneficiaryId: number;
+  title: string;
+  bank: string;
+  account: string;
+  own: boolean;
+  amount: string;
+  fee: string | null;
+  accountId: number | null;
+  accountName: string | null;
+  memo: string;
+  walletReference: string | null;
+  walletStatus: string | null;
+  paidAt: string | null;
+  voucherId: number | null;
+  error: string | null;
+  createdAt: string;
+};
+/** `accountId` is needed for anyone but `own`; `memo` ≤ 200. */
+export type SendBody = Keyed & { beneficiaryId: number; amount: string; accountId: number | null; memo: string };
+export const MEMO_MAX = 200;
+
+export const getBeneficiaries = () => api.get<Beneficiaries>(`${P}/send/beneficiaries`, { demo: () => demo.beneficiaries() });
+export const getSendFee = (beneficiaryId: number, amount: string) =>
+  api.get<SendFee>(`${P}/send/fee`, { query: { beneficiaryId, amount }, demo: () => demo.sendFee(beneficiaryId, amount) });
+/** **F key**: the wallet texts the owner a code (`code_sent`); the same key answers the same payment, with no new code. */
+export const sendMoney = (b: SendBody) => api.post<SendPayment>(`${P}/send`, b, { demo: () => demo.sendMoney(b) });
+/** **F**: `code` as texted (4–8 digits). A wrong code is a 409 and the payment stays `code_sent`. Never keep the code. */
+export const confirmSend = (id: number, code: string) => api.post<SendPayment>(`${P}/send/${id}/confirm`, { code }, { demo: () => demo.confirmSend(id, code) });
+export const getSendPayment = (id: number) => api.get<SendPayment>(`${P}/send/${id}`, { demo: () => demo.sendPayment(id) });
+
+/** 4–8 digits, as the wallet texts it. */
+export const isSendCode = (s: string) => /^\d{4,8}$/.test(s.trim());
+
+export type PayoutKind = 'self' | 'growtize' | 'outside';
+export type PayoutState = 'booked' | 'to_book' | 'not_booked' | 'on_its_way' | 'failed' | 'before_start';
+/** One payment out of the wallet; `txnId` null = sent from Growtize, not on the Statement yet. */
+export type Payout = {
+  txnId: string | null;
+  transferId: string | null;
+  at: string;
+  kind: PayoutKind;
+  to: string;
+  detail: string;
+  amount: string;
+  state: PayoutState;
+  voucherId: number | null;
+  bookedTo: string | null;
+  note: string | null;
+};
+/** `total` counts Statement lines only; `toBook`: payments made in the wallet still to book. */
+export type PaymentsOut = { rows: Payout[]; page: number; size: number; total: number; toBook: number };
+export type BookPayoutBody = Keyed & { accountId: number; memo: string | null };
+
+export const getPaymentsOut = (page = 1) => api.get<PaymentsOut>(`${P}/payments-out`, { query: { page }, demo: () => demo.paymentsOut(page) });
+/** **F key**, only for `state: "to_book"`: a posted Payment Voucher, that account ← the wallet. */
+export const bookPayout = (txnId: string, b: BookPayoutBody) =>
+  api.post<{ voucherId: number }>(`${P}/payments-out/${encodeURIComponent(txnId)}/book`, b, { demo: () => demo.bookPayout(txnId, b) });

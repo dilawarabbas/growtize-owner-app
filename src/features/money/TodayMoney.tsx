@@ -49,6 +49,8 @@ export function QuickActions({ approvals, courierPayments }: { approvals: number
             <ActionTile key="f" icon="inbox" tone="green" label="Money received" onPress={go({ pathname: '/money/dues', params: { tab: 'receive' } })} />,
             <ActionTile key="g" icon="cash" tone="grey" label="Count the cash" onPress={go('/money/count')} />,
             <ActionTile key="h" icon="wallet" tone="green" label="Cash position" onPress={go('/money/cash')} />,
+            <ActionTile key="i" icon="up" tone="blue" label="Send money" onPress={go('/money/send')} />,
+            <ActionTile key="j" icon="history" tone="grey" label="Wallet payments" onPress={go('/money/payments-out')} />,
           ]}
         </Group>
         <Group title="Approve and confirm">

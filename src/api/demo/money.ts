@@ -1,6 +1,13 @@
 import { ApiError } from '../client';
 import type {
   AdvanceLine,
+  Beneficiaries,
+  BookPayoutBody,
+  Payout,
+  PaymentsOut,
+  SendBody,
+  SendFee,
+  SendPayment,
   AdvancePerson,
   Advances,
   Cash,
@@ -85,6 +92,8 @@ function into(id: number, n: number) {
 
 const WALLET = 480_400;
 const WALLET_BOOKS = 478_200;
+/** what Send money has taken out of the wallet in this demo */
+let walletSent = 0;
 
 export function cash(): Cash {
   const rows = accs.map((a) => ({ accountId: a.id, name: a.name, opening: money(a.opening), in: money(a.in), out: money(a.out), closing: money(closing(a)), entries: a.entries }));
@@ -93,7 +102,7 @@ export function cash(): Cash {
     date: today(),
     rows,
     totals: { opening: sum('opening'), in: sum('in'), out: sum('out'), closing: sum('closing'), entries: rows.reduce((t, r) => t + r.entries, 0) },
-    wallet: { accountId: 9, account: 'Courier payouts – Sonic LogiPay', walletBalance: money(WALLET), booksBalance: money(WALLET_BOOKS), difference: money(WALLET - WALLET_BOOKS), at: new Date(Date.now() - 40 * 60_000).toISOString() },
+    wallet: { accountId: 9, account: 'Courier payouts – Sonic LogiPay', walletBalance: money(WALLET - walletSent), booksBalance: money(WALLET_BOOKS - walletSent), difference: money(WALLET - WALLET_BOOKS), at: new Date(Date.now() - 40 * 60_000).toISOString() },
   };
 }
 
@@ -517,4 +526,130 @@ export function todo(): MoneyTodo {
         return { accountId: a.id, name: a.name, lastCountedOn: last, daysAgo: last ? Math.round((Date.parse(today()) - Date.parse(last)) / 86_400_000) : null };
       }),
   };
+}
+
+/* ------------------------------------------------------------------ 8.10 send money and money out of the wallet */
+
+/** The code the demo wallet "texts": any other code is refused, as a wrong code is on the real wallet. */
+export const DEMO_SEND_CODE = '123456';
+
+const payees = [
+  { id: 301, title: 'Dilawar Abbas (own account)', bank: 'HBL', account: '****4821', own: true, payable: true, why: null },
+  { id: 302, title: 'Al-Sajid Pansar', bank: 'Meezan Bank', account: '****0193', own: false, payable: true, why: null },
+  { id: 303, title: 'Packwell Bottles', bank: 'UBL', account: '****7730', own: false, payable: true, why: null },
+  { id: 304, title: 'Rafiq Printers', bank: 'Bank Alfalah', account: '****2254', own: false, payable: false, why: 'Confirm this payee in the LogiPay wallet (Beneficiary Management) first.' },
+];
+const bookTo: IdName[] = [
+  { id: 25, name: 'Packing material' },
+  { id: 31, name: 'Suppliers payable' },
+  { id: 27, name: 'Office' },
+];
+const sends: SendPayment[] = [];
+const sendKeys = new Map<string, number>();
+const fee = (own: boolean, n: number) => (own ? 0 : n <= 25_000 ? 25 : 50);
+
+export const beneficiaries = (): Beneficiaries => ({ rows: structuredClone(payees), balance: money(WALLET - walletSent), bookTo: structuredClone(bookTo) });
+
+export function sendFee(beneficiaryId: number, amount: string): SendFee {
+  const p = payees.find((x) => x.id === Number(beneficiaryId));
+  const n = Number(amount);
+  if (!p || !Number.isFinite(n) || n <= 0) return { fee: null, total: null };
+  const f = fee(p.own, n);
+  return { fee: money(f), total: money(n + f) };
+}
+
+export function sendMoney(b: SendBody): SendPayment {
+  const again = sendKeys.get(b.key);
+  if (again !== undefined) return structuredClone(sends.find((x) => x.id === again)!);
+  const p = payees.find((x) => x.id === b.beneficiaryId) ?? refuse('That is not one of the wallet\'s beneficiaries.');
+  if (!p.payable) refuse(p.why ?? 'This payee cannot be paid yet.');
+  const n = needAmount(b.amount);
+  if (!p.own && !b.accountId) refuse('Pick the account this payment is booked to.');
+  const account = p.own ? null : (bookTo.find((a) => a.id === b.accountId) ?? refuse('That account is not in use.'));
+  const f = fee(p.own, n);
+  if (n + f > WALLET - walletSent) refuse(`The wallet has only Rs ${(WALLET - walletSent).toLocaleString('en-US')}.`);
+  const pay: SendPayment = {
+    id: nextId++,
+    status: 'code_sent',
+    beneficiaryId: p.id,
+    title: p.title,
+    bank: p.bank,
+    account: p.account,
+    own: p.own,
+    amount: money(n),
+    fee: money(f),
+    accountId: account?.id ?? null,
+    accountName: account?.name ?? null,
+    memo: b.memo,
+    walletReference: null,
+    walletStatus: null,
+    paidAt: null,
+    voucherId: null,
+    error: null,
+    createdAt: now(),
+  };
+  sends.unshift(pay);
+  sendKeys.set(b.key, pay.id);
+  return structuredClone(pay);
+}
+
+const sendRow = (id: number) => sends.find((x) => x.id === id) ?? refuse('No such payment.', 'LINE_NOT_FOUND', 404);
+
+export function confirmSend(id: number, code: string): SendPayment {
+  const p = sendRow(id);
+  if (p.status === 'failed') refuse('This payment failed; start a new one.');
+  if (p.status !== 'code_sent') refuse('This payment was sent already.');
+  if (code.trim() !== DEMO_SEND_CODE) refuse('The code is not right. Check the text and type it again.');
+  p.status = Number(p.amount) > 200_000 ? 'under_review' : 'sent';
+  p.walletReference = `LP${p.id}`;
+  p.walletStatus = p.status === 'sent' ? 'Processed' : 'Pending approval';
+  walletSent += Number(p.amount) + Number(p.fee ?? 0);
+  return structuredClone(p);
+}
+
+export const sendPayment = (id: number): SendPayment => structuredClone(sendRow(id));
+
+const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+const statement: Payout[] = [
+  { txnId: 'T90041', transferId: 'LP4990', at: ago(5), kind: 'growtize', to: 'Al-Sajid Pansar', detail: 'Meezan Bank ****0193 · December spices', amount: '42000.00', state: 'booked', voucherId: 4985, bookedTo: 'Suppliers payable', note: null },
+  { txnId: 'T90037', transferId: null, at: ago(20), kind: 'outside', to: 'Kashif Traders', detail: 'JazzCash 0300-1234567', amount: '8500.00', state: 'to_book', voucherId: null, bookedTo: null, note: null },
+  { txnId: 'T90033', transferId: null, at: ago(30), kind: 'self', to: 'Dilawar Abbas (own account)', detail: 'HBL ****4821', amount: '150000.00', state: 'booked', voucherId: 4962, bookedTo: 'HBL – Current', note: null },
+  { txnId: 'T90029', transferId: null, at: ago(52), kind: 'outside', to: 'Packwell Bottles', detail: 'UBL ****7730', amount: '18250.00', state: 'to_book', voucherId: null, bookedTo: null, note: null },
+  { txnId: 'T90021', transferId: 'LP4930', at: ago(75), kind: 'growtize', to: 'Rafiq Printers', detail: 'Bank Alfalah ****2254 · labels', amount: '6400.00', state: 'not_booked', voucherId: null, bookedTo: null, note: 'Paid, not booked: the account Printing was closed. Book it in the portal.' },
+  { txnId: 'T88710', transferId: null, at: ago(24 * 40), kind: 'outside', to: 'Al-Sajid Pansar', detail: 'Meezan Bank ****0193', amount: '30000.00', state: 'before_start', voucherId: null, bookedTo: null, note: null },
+];
+
+/** Payments sent from this demo show first, as Growtize payments not on the Statement yet. */
+export function paymentsOut(page: number): PaymentsOut {
+  const pending: Payout[] = sends
+    .filter((s) => s.status !== 'code_sent')
+    .map((s) => ({
+      txnId: null,
+      transferId: s.walletReference,
+      at: s.createdAt,
+      kind: s.own ? 'self' : 'growtize',
+      to: s.title,
+      detail: `${s.bank} ${s.account}${s.memo ? ` · ${s.memo}` : ''}`,
+      amount: s.amount,
+      state: s.status === 'failed' ? 'failed' : 'on_its_way',
+      voucherId: null,
+      bookedTo: null,
+      note: s.status === 'under_review' ? 'Held by the wallet for a second approval.' : null,
+    }));
+  return { rows: structuredClone([...(page === 1 ? pending : []), ...statement]), page, size: 50, total: statement.length, toBook: statement.filter((r) => r.state === 'to_book').length };
+}
+
+const bookKeys = new Map<string, number>();
+export function bookPayout(txnId: string, b: BookPayoutBody): { voucherId: number } {
+  const again = bookKeys.get(b.key);
+  if (again !== undefined) return { voucherId: again };
+  const r = statement.find((x) => x.txnId === txnId) ?? refuse('That is not a payment out of the wallet.', 'LINE_NOT_FOUND', 404);
+  if (r.state === 'booked') refuse(`Booked already: V-${r.voucherId}.`);
+  if (r.state !== 'to_book') refuse('Only a payment made in the wallet itself is booked here.');
+  const a = [...bookTo, ...payFrom()].find((x) => x.id === b.accountId) ?? refuse('That account is not in use.');
+  r.state = 'booked';
+  r.voucherId = nextId++;
+  r.bookedTo = a.name;
+  bookKeys.set(b.key, r.voucherId);
+  return { voucherId: r.voucherId };
 }
