@@ -33,7 +33,12 @@ import type {
   OwnerLoans,
   PayAdvanceAnswer,
   PayAdvanceBody,
+  PayAnswer,
+  PayBody,
+  PayCategory,
   PayDueBody,
+  PayForm,
+  WaitingPayment,
   RecordExpenseAnswer,
   RecordExpenseBody,
   RecordLoanAnswer,
@@ -652,4 +657,109 @@ export function bookPayout(txnId: string, b: BookPayoutBody): { voucherId: numbe
   r.bookedTo = a.name;
   bookKeys.set(b.key, r.voucherId);
   return { voucherId: r.voucherId };
+}
+
+/* ------------------------------------------------------------------ 8.11 I paid something and Payments to OK */
+
+/** Growtize's 15 "What for?" items (migration 533), with sample accounts; ids 300+ are expense accounts. */
+const payCats: PayCategory[] = [
+  { id: 1, label: 'Supplier bill', kind: 'supplier_bill', noun: null, accounts: [] },
+  { id: 2, label: 'Product purchases', kind: 'expense', noun: null, accounts: [{ id: 301, name: 'Product purchases', usual: '42000.00' }] },
+  { id: 3, label: 'Courier and delivery', kind: 'expense', noun: 'courier', accounts: [{ id: 302, name: 'Courier charges', usual: '96400.00' }, { id: 303, name: 'Courier charges – Rider', usual: '2500.00' }] },
+  { id: 4, label: 'Fuel', kind: 'expense', noun: null, accounts: [{ id: 304, name: 'Fuel and travel', usual: '3500.00' }] },
+  { id: 5, label: 'Salary or advance', kind: 'salary', noun: null, accounts: [] },
+  { id: 6, label: 'Staff meals', kind: 'expense', noun: null, accounts: [{ id: 305, name: 'Staff meals', usual: null }] },
+  { id: 7, label: 'Packing material', kind: 'expense', noun: null, accounts: [{ id: 306, name: 'Packing material', usual: '20000.00' }] },
+  { id: 8, label: 'Printing and labels', kind: 'expense', noun: null, accounts: [{ id: 307, name: 'Printing and labels', usual: null }] },
+  { id: 9, label: 'Electricity', kind: 'expense', noun: 'meter', accounts: [{ id: 308, name: 'Electricity', usual: '14600.00' }, { id: 309, name: 'Electricity – Aansa shop', usual: '8200.00' }] },
+  { id: 10, label: 'Gas', kind: 'expense', noun: null, accounts: [{ id: 310, name: 'Gas', usual: '2100.00' }] },
+  { id: 11, label: 'Internet', kind: 'expense', noun: 'connection', accounts: [{ id: 311, name: 'Internet – StormFiber', usual: '4500.00' }, { id: 312, name: 'Internet – Wateen', usual: '3800.00' }] },
+  { id: 12, label: 'Phone and SMS', kind: 'expense', noun: null, accounts: [{ id: 313, name: 'Phone and SMS', usual: '1500.00' }] },
+  { id: 13, label: 'Water', kind: 'expense', noun: null, accounts: [] },
+  { id: 14, label: 'Repairs', kind: 'expense', noun: null, accounts: [{ id: 314, name: 'Repairs and maintenance', usual: null }] },
+  { id: 15, label: 'Something else', kind: 'other', noun: null, accounts: [] },
+];
+const otherAccounts: IdName[] = [
+  { id: 320, name: 'Bank charges' },
+  { id: 321, name: 'Marketing' },
+  { id: 322, name: 'Office supplies' },
+  { id: 323, name: 'Rent' },
+  { id: 324, name: 'Software subscriptions' },
+];
+const PAY_STORES: IdName[] = Object.entries(STORES).map(([id, name]) => ({ id: Number(id), name }));
+let nextChoice = 340;
+
+export const payForm = (): PayForm => ({ categories: structuredClone(payCats), payFrom: payFrom(), stores: PAY_STORES, otherAccounts: structuredClone(otherAccounts), waitsForOwner: false });
+
+export function addPayChoice(categoryId: number, name: string): IdName {
+  const c = payCats.find((x) => x.id === categoryId);
+  if (!c || c.kind !== 'expense') refuse('Choose a "What for?" item that is paid to an account.');
+  const first = c!.accounts[0];
+  if (!first) refuse('This item has no account yet; add one in Chart of accounts first.');
+  const short = name.trim().replace(/\s+/g, ' ');
+  if (short.length < 2 || short.length > 80) refuse('Give it a name of 2 to 80 characters.', 'TEXT_TOO_LONG', 422);
+  const full = `${first!.name.replace(/ – .*$/, '')} – ${short}`;
+  if (payCats.some((x) => x.accounts.some((a) => a.name.toLowerCase() === full.toLowerCase()))) refuse(`${full} is already in the chart of accounts.`);
+  const a = { id: nextChoice++, name: full, usual: null };
+  c!.accounts.push(a);
+  return { id: a.id, name: a.name };
+}
+
+const payKeys = new Map<string, PayAnswer>();
+export function recordPayment(b: PayBody, receipt: ReceiptFile | null = null): PayAnswer {
+  const again = payKeys.get(b.key);
+  if (again) return { ...again };
+  const n = needAmount(b.amount);
+  const choice = b.categoryId === null ? otherAccounts.find((a) => a.id === b.accountId) : payCats.find((c) => c.id === b.categoryId)?.accounts.find((a) => a.id === b.accountId);
+  if (!choice) refuse(b.categoryId === null ? 'Choose what it was for from the list.' : 'Choose which one from the list.');
+  const from = acc(b.paidFromAccountId);
+  const note = b.note.trim();
+  if (note.length > 300) refuse('Keep the note under 300 characters.', 'TEXT_TOO_LONG', 422);
+  const store = b.storeId === null ? 'Shared' : (STORES[b.storeId] ?? refuse('That store is not in the list.'));
+  const entryId = nextId++;
+  out(from.id, n);
+  expenseItems.unshift({ entryId, code: `V-${entryId}`, date: b.date, headId: choice!.id, head: choice!.name, storeId: b.storeId, store, paidFrom: from.name, description: note || choice!.name, amount: money(n), hasReceipt: !!receipt });
+  if ('usual' in choice!) (choice as { usual: string | null }).usual = money(n);
+  const answer: PayAnswer = { entryId, waiting: false, warning: null };
+  payKeys.set(b.key, answer);
+  return { ...answer };
+}
+
+const waiting: WaitingPayment[] = [
+  { entryId: 4131, code: 'V-4131', date: '2026-12-08', account: 'Fuel and travel', paidFrom: 'Cash in hand', store: 'Shared', amount: '2800.00', note: 'Rider bike, two days', askedBy: 'Kamran', askedAt: '2026-12-08T09:40:00.000Z', hasReceipt: true, sentBack: null, version: 1 },
+  { entryId: 4133, code: 'V-4133', date: '2026-12-09', account: 'Packing material', paidFrom: 'Easypaisa', store: 'Pansari', amount: '6400.00', note: 'Tape and bubble wrap', askedBy: 'Kamran', askedAt: '2026-12-09T11:05:00.000Z', hasReceipt: true, sentBack: null, version: 1 },
+  { entryId: 4136, code: 'V-4136', date: '2026-12-10', account: 'Staff meals', paidFrom: 'Cash in hand', store: 'Organic Kitchen', amount: '1900.00', note: '', askedBy: 'Sana', askedAt: '2026-12-10T08:15:00.000Z', hasReceipt: false, sentBack: null, version: 1 },
+  { entryId: 4128, code: 'V-4128', date: '2026-12-07', account: 'Repairs and maintenance', paidFrom: 'Cash in hand', store: 'Aansa', amount: '12500.00', note: 'AC service', askedBy: 'Sana', askedAt: '2026-12-07T13:30:00.000Z', hasReceipt: false, sentBack: { note: 'Which AC? Add the bill.', at: '2026-12-08T06:00:00.000Z' }, version: 2 },
+];
+const waitingRow = (id: number) => waiting.find((w) => w.entryId === id) ?? refuse('This payment is not waiting any more.', 'LINE_NOT_FOUND', 404);
+
+export const waitingPayments = (): { rows: WaitingPayment[] } => ({ rows: structuredClone([...waiting].sort((a, b) => a.askedAt.localeCompare(b.askedAt))) });
+
+function post(w: WaitingPayment) {
+  const from = accs.find((a) => a.name === w.paidFrom);
+  if (from) out(from.id, num(w.amount));
+  const storeId = Number(Object.entries(STORES).find(([, n]) => n === w.store)?.[0]) || null;
+  expenseItems.unshift({ entryId: w.entryId, code: w.code, date: w.date, headId: 0, head: w.account, storeId, store: w.store, paidFrom: w.paidFrom, description: w.note || w.account, amount: w.amount, hasReceipt: w.hasReceipt });
+  waiting.splice(waiting.indexOf(w), 1);
+}
+
+export function okPayment(entryId: number, version: number): VersionAnswer {
+  const w = waitingRow(entryId);
+  if (w.version !== version) refuse('This payment was changed since you opened it. Look at it again.', 'VERSION_CONFLICT');
+  post(w);
+  return { version: version + 1 };
+}
+
+export function sendBackPayment(entryId: number, note: string): { ok: true } {
+  const why = note.trim();
+  if (why.length < 3 || why.length > 300) refuse('Say what is wrong (3 to 300 characters).', 'TEXT_TOO_LONG', 422);
+  const w = waitingRow(entryId);
+  w.sentBack = { note: why, at: now() };
+  return { ok: true };
+}
+
+export function okPaymentsWithReceipts(): { posted: number; failed: { entryId: number; reason: string }[] } {
+  const list = waiting.filter((w) => w.hasReceipt && !w.sentBack);
+  list.forEach(post);
+  return { posted: list.length, failed: [] };
 }

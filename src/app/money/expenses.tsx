@@ -26,7 +26,7 @@ export default function ExpensesScreen() {
       onRefresh={() => q.refetch()}
       footer={
         <View style={{ padding: 16, paddingBottom: 24, backgroundColor: colors.bg }}>
-          <Button title="+ Record expense" full onPress={() => router.push('/money/expense')} />
+          <Button title="+ I paid something" full onPress={() => router.push('/money/pay')} />
         </View>
       }
     >

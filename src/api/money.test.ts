@@ -126,3 +126,48 @@ describe('Send money and money out of the wallet (§8.10)', () => {
     expect(m.isSendCode('12a4')).toBe(false);
   });
 });
+
+describe('I paid something and Payments to OK (§8.11, /money/pay)', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('reads the form and the waiting payments from /money/pay, not /owner/money', async () => {
+    await m.getPayForm();
+    await m.getWaitingPayments();
+    expect(get.mock.calls.map((c) => c[0])).toEqual(['/money/pay', '/money/pay/waiting']);
+  });
+
+  it('posts exactly the §8.11 bodies, with a key on the payment', async () => {
+    const pay = { categoryId: 11, accountId: 312, paidFromAccountId: 3, storeId: null, amount: '3800.00', date: '2026-12-10', note: '', key: K };
+    await m.addPayChoice(11, 'Nayatel');
+    await m.recordPayment(pay);
+    await m.okPayment(4131, 1);
+    await m.sendBackPayment(4131, 'Add the bill');
+    await m.okPaymentsWithReceipts();
+    expect(post.mock.calls.map((c) => [c[0], c[1]])).toEqual([
+      ['/money/pay/choices', { categoryId: 11, name: 'Nayatel' }],
+      ['/money/pay', pay],
+      ['/money/pay/waiting/4131/ok', { version: 1 }],
+      ['/money/pay/waiting/4131/send-back', { note: 'Add the bill' }],
+      ['/money/pay/waiting/ok-with-receipts', undefined],
+    ]);
+    // the 15-minute fingerprint (as expenses): the client asks on 403, not before every call
+    expect(post.mock.calls.map((c) => c[2]?.freshFingerprint)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+  });
+
+  it('sends a payment with a receipt as multipart', async () => {
+    const pay = { categoryId: null, accountId: 320, paidFromAccountId: 1, storeId: 2, amount: '500.00', date: '2026-12-10', note: 'Bank fee', key: K };
+    const file = { uri: 'file:///r.jpg', name: 'receipt.jpg', type: 'image/jpeg' };
+    const append = jest.spyOn(FormData.prototype, 'append');
+    await m.recordPayment(pay, file);
+    expect(post.mock.calls[0][0]).toBe('/money/pay');
+    expect(post.mock.calls[0][1]).toBeInstanceOf(FormData);
+    expect(append.mock.calls.map((c) => c[0])).toEqual(['data', 'receipt']);
+    expect(JSON.parse(append.mock.calls[0]![1] as unknown as string)).toEqual(pay);
+    append.mockRestore();
+  });
+
+  it('shows the part of an account name after its category', () => {
+    expect(m.choiceName('Internet – StormFiber')).toBe('StormFiber');
+    expect(m.choiceName('Electricity')).toBe('Electricity');
+  });
+});

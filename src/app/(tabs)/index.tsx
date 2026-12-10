@@ -9,7 +9,7 @@ import { Legend, PairBars } from '@/ui/charts';
 import { StoreChips } from '@/ui/StoreChips';
 import { T } from '@/ui/Text';
 import { colors } from '@/ui/theme';
-import { CashPositionCard, MoneyTodoCard, QuickActions } from '@/features/money/TodayMoney';
+import { CashPositionCard, MoneyTodoCard, PaymentsToOkCard, QuickActions } from '@/features/money/TodayMoney';
 
 export default function TodayScreen() {
   const [store] = useStore();
@@ -104,6 +104,7 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
       </Card>
 
       <MoneyTodoCard />
+      <PaymentsToOkCard />
 
       <Card onPress={() => router.push({ pathname: '/(tabs)/numbers', params: { tab: 'operations' } })} label="Operations now. Details">
         <CardHead title="Operations now" link="Details" />

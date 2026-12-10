@@ -137,7 +137,7 @@ export const RECEIPT_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'applicat
 export const RECEIPT_MAX_BYTES = 5 * 1024 * 1024;
 
 /** §8.3 multipart: `data` is the JSON body as text, `receipt` the file. */
-export function expenseForm(b: RecordExpenseBody, receipt: ReceiptFile): FormData {
+export function expenseForm(b: RecordExpenseBody | PayBody, receipt: ReceiptFile): FormData {
   const f = new FormData();
   f.append('data', JSON.stringify(b));
   // React Native's FormData takes { uri, name, type } for a file on the phone
@@ -148,6 +148,81 @@ export function expenseForm(b: RecordExpenseBody, receipt: ReceiptFile): FormDat
 /** **F key**. With a receipt the call is multipart; Growtize checks the file before anything is posted (change 42). */
 export const recordExpense = (b: RecordExpenseBody, receipt: ReceiptFile | null = null) =>
   api.post<RecordExpenseAnswer>(`${P}/expenses`, receipt ? expenseForm(b, receipt) : b, { demo: () => demo.recordExpense(b, receipt) });
+
+/* ------------------------------------------------------------------ 8.11 I paid something and Payments to OK */
+
+/**
+ * §8.11 (growtize-node #197, 65a80519): the portal's simplified Money, `money: edit` routes under /money/pay (not
+ * /owner/money), bearer allowed. Only an owner signs in to Pulse (§1), so every payment saved from the app is posted at
+ * once (`waiting: false`); staff's payments wait for an owner's OK in Payments to OK.
+ */
+const PAY = '/money/pay';
+
+/**
+ * `expense`: paid to one of its `accounts` (two or more: ask "Which `noun`?"); `supplier_bill`: pay it from Dues;
+ * `salary`: from Advances; `other`: any of `otherAccounts`, sent with `categoryId: null`.
+ */
+export type PayKind = 'expense' | 'supplier_bill' | 'salary' | 'other';
+/** `usual`: the last amount paid to the account. */
+export type PayChoice = { id: number; name: string; usual: string | null };
+export type PayCategory = { id: number; label: string; kind: PayKind; noun: string | null; accounts: PayChoice[] };
+export type PayForm = { categories: PayCategory[]; payFrom: IdName[]; stores: IdName[]; otherAccounts: IdName[]; waitsForOwner: boolean };
+
+/** "Internet – StormFiber" under its category reads "StormFiber". */
+export const choiceName = (name: string) => name.replace(/^.* – /, '');
+
+/**
+ * `storeId` null = shared; `note` optional (at most 300). `key`: asked of Growtize 10-12-2026 so a retry after a lost
+ * connection never posts twice (as §8.3); until it is live Growtize refuses the field, so this branch is not merged.
+ */
+export type PayBody = Keyed & {
+  categoryId: number | null;
+  accountId: number;
+  paidFromAccountId: number;
+  storeId: number | null;
+  amount: string;
+  date: string;
+  note: string;
+};
+/** `warning`: the payment stands but the receipt was not kept. */
+export type PayAnswer = { entryId: number; waiting: boolean; warning: string | null };
+
+export type WaitingPayment = {
+  entryId: number;
+  code: string;
+  date: string;
+  account: string;
+  paidFrom: string | null;
+  /** 'Shared' when it is for every store */
+  store: string;
+  amount: string;
+  note: string;
+  askedBy: string | null;
+  askedAt: string;
+  hasReceipt: boolean;
+  sentBack: { note: string; at: string } | null;
+  version: number;
+};
+
+export const getPayForm = () => api.get<PayForm>(PAY, { demo: () => demo.payForm() });
+/** "+ Add another" under Which one?: a new account named "<first> – <name>" (2–80). 409 when the name is taken. */
+export const addPayChoice = (categoryId: number, name: string) =>
+  api.post<IdName>(`${PAY}/choices`, { categoryId, name }, { demo: () => demo.addPayChoice(categoryId, name) });
+/** **F**. With a receipt the call is multipart; Growtize checks the file before anything is written. */
+export const recordPayment = (b: PayBody, receipt: ReceiptFile | null = null) =>
+  api.post<PayAnswer>(PAY, receipt ? expenseForm(b, receipt) : b, { demo: () => demo.recordPayment(b, receipt) });
+
+/** Oldest first: every payment staff recorded that waits for an owner's OK. */
+export const getWaitingPayments = () => api.get<{ rows: WaitingPayment[] }>(`${PAY}/waiting`, { demo: () => demo.waitingPayments() });
+/** **F**. 404 LINE_NOT_FOUND: not waiting any more; 409 VERSION_CONFLICT: changed since it was read. */
+export const okPayment = (entryId: number, version: number) =>
+  api.post<VersionAnswer>(`${PAY}/waiting/${entryId}/ok`, { version }, { demo: () => demo.okPayment(entryId, version) });
+/** `note` 3–300: it stays a draft with the note for the person who recorded it. */
+export const sendBackPayment = (entryId: number, note: string) =>
+  api.post<{ ok: true }>(`${PAY}/waiting/${entryId}/send-back`, { note }, { demo: () => demo.sendBackPayment(entryId, note) });
+/** **F**. OK every waiting payment that has a receipt and was not sent back. */
+export const okPaymentsWithReceipts = () =>
+  api.post<{ posted: number; failed: { entryId: number; reason: string }[] }>(`${PAY}/waiting/ok-with-receipts`, undefined, { demo: () => demo.okPaymentsWithReceipts() });
 
 /* ------------------------------------------------------------------ 8.4 staff advances */
 
