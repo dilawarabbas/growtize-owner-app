@@ -250,10 +250,9 @@ function SendForm({ d, pinState, onSent, onChangePin }: { d: Beneficiaries; pinS
               label="Your transfer PIN"
               value={pin}
               disabled={send.isPending}
-              onChange={(v) => {
-                if (send.error) send.reset();
-                setPin(v);
-              }}
+              // the "not right" message stays until the next send (which clears it): taking it away on the first
+              // digit shrank the sheet and moved the keys under the thumb
+              onChange={setPin}
               help={pinState.triesLeft < 5 ? triesText(pinState.triesLeft) : undefined}
               helpTone={pinState.triesLeft < 5 ? 'bad' : undefined}
             />
