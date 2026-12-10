@@ -172,8 +172,8 @@ export type PayForm = { categories: PayCategory[]; payFrom: IdName[]; stores: Id
 export const choiceName = (name: string) => name.replace(/^.* – /, '');
 
 /**
- * `storeId` null = shared; `note` optional (at most 300). `key`: asked of Growtize 10-12-2026 so a retry after a lost
- * connection never posts twice (as §8.3); until it is live Growtize refuses the field, so this branch is not merged.
+ * `storeId` null = shared; `note` optional (at most 300). `key` (8–64, growtize-node #200, a95bbc65): the same key and
+ * request answers the first answer, so a retry after a lost connection never posts twice (as §8.3).
  */
 export type PayBody = Keyed & {
   categoryId: number | null;
