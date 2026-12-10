@@ -89,7 +89,7 @@ function Form({ d, cash, first }: { d: Advances; cash: Cash | undefined; first: 
         helpTone={bal && !bal.enough ? 'bad' : undefined}
       />
       <DayField day={day} />
-      <Field label="Reason" value={reason} onChangeText={setReason} placeholder="e.g. Family need" maxLength={300} help={reason && !reasonOk ? 'At least 3 letters.' : undefined} helpTone={reason && !reasonOk ? 'bad' : undefined} />
+      <Field label="Reason (required)" value={reason} onChangeText={setReason} placeholder="e.g. Family need" maxLength={300} help={reason && !reasonOk ? 'At least 3 letters.' : undefined} helpTone={reason && !reasonOk ? 'bad' : undefined} />
       <ErrorNote error={save.error} />
       <Button title={`Pay ${rs(n)} with fingerprint`} icon="fingerprint" full busy={save.isPending} disabled={!ready} onPress={() => save.mutate()} />
       <FootNote>{`Posted at once on ${s?.name ?? 'the person'}'s salary account. A mistake is reversed in the portal.`}</FootNote>
