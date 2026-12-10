@@ -28,6 +28,11 @@ export type RequestOptions<T> = {
    * no refresh, and the person stays signed in.
    */
   unauthorizedIsAnswer?: boolean;
+  /**
+   * Ask for the fingerprint before this call, every time, even while Growtize still trusts the session from an earlier
+   * step-up (15 minutes): each Send money and each confirm of its code (owner, 10-12-2026). Cancelled = nothing is sent.
+   */
+  freshFingerprint?: boolean;
 };
 
 /**
@@ -82,6 +87,7 @@ async function toError(res: Response): Promise<ApiError> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, opts: RequestOptions<T> = {}): Promise<T> {
+  if (opts.freshFingerprint) await hooks.stepUp();
   if (DEMO) {
     if (!opts.demo) throw new ApiError(404, 'NOT_IN_DEMO', `No sample data for ${method} ${path}.`);
     await sleep(250);
