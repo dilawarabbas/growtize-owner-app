@@ -111,3 +111,36 @@ describe('Transfer PIN sample (demo mode only)', () => {
     demo.resetSendPin();
   });
 });
+
+describe('I paid something sample (demo mode only)', () => {
+  it('posts an owner’s payment at once, once per key, and remembers the amount as usual', () => {
+    const cashBefore = closing(3);
+    const body = { categoryId: 11, accountId: 312, paidFromAccountId: 3, storeId: null, amount: '3900.00', date: '2026-12-10', note: '', key: 'pay-key-1' };
+    const a = demo.recordPayment(body);
+    expect(a).toMatchObject({ waiting: false, warning: null });
+    expect(demo.recordPayment(body)).toEqual(a);
+    expect(closing(3)).toBe(cashBefore - 3900);
+    expect(demo.payForm().categories.find((c) => c.id === 11)!.accounts.find((x) => x.id === 312)!.usual).toBe('3900.00');
+    expect(demo.expenses('2026-12', null).items[0]).toMatchObject({ entryId: a.entryId, store: 'Shared', description: 'Internet – Wateen' });
+  });
+
+  it('refuses an account that is not the item’s, and a name already in the chart', () => {
+    expect(() => demo.recordPayment({ categoryId: 11, accountId: 308, paidFromAccountId: 3, storeId: null, amount: '1.00', date: '2026-12-10', note: '', key: 'pay-key-2' })).toThrow(/which one/);
+    expect(demo.addPayChoice(11, ' Nayatel ')).toMatchObject({ name: 'Internet – Nayatel' });
+    expect(() => demo.addPayChoice(11, 'nayatel')).toThrow(/already/);
+    expect(() => demo.addPayChoice(1, 'Ali')).toThrow(/paid to an account/);
+  });
+
+  it('OKs, sends back and OKs all with a receipt', () => {
+    const rows = demo.waitingPayments().rows;
+    expect(rows.map((r) => r.entryId)).toEqual([4128, 4131, 4133, 4136]);
+    expect(() => demo.okPayment(4136, 9)).toThrow(/changed/);
+    demo.okPayment(4136, 1);
+    expect(() => demo.okPayment(4136, 1)).toThrow(/not waiting/);
+    expect(() => demo.sendBackPayment(4131, 'no')).toThrow(/3 to 300/);
+    demo.sendBackPayment(4131, 'Which bike?');
+    // 4131 was sent back and 4128 has no receipt: only 4133 is OK'd
+    expect(demo.okPaymentsWithReceipts()).toEqual({ posted: 1, failed: [] });
+    expect(demo.waitingPayments().rows.map((r) => r.entryId)).toEqual([4128, 4131]);
+  });
+});

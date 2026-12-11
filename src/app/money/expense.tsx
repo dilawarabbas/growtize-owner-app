@@ -1,18 +1,14 @@
 import { useState } from 'react';
-import { Image, Pressable, View } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getCash, getExpenses, recordExpense, type Cash, type Expenses, type ReceiptFile } from '@/api/money';
-import { toReceipt } from '@/features/money/logic';
+import { ReceiptField } from '@/features/money/ReceiptField';
 import { STORES } from '@/lib/stores';
 import { rs, toNumber } from '@/lib/format';
 import { Field } from '@/features/couriers/ui';
 import { pkDay } from '@/features/couriers/util';
 import { AmountField, ChoiceChips, DayField, DoneCard, ErrorNote, FootNote, rupees, useDay, useKey } from '@/features/money/ui';
-import { AppBar, Button, ErrorState, Loading, Row, Screen, Stack } from '@/ui/components';
-import { T } from '@/ui/Text';
-import { colors } from '@/ui/theme';
+import { AppBar, Button, ErrorState, Loading, Screen, Stack } from '@/ui/components';
 
 const SHARED = 0;
 /** "Paid from" keys: an account id, or a lender's own money (their loan account id, negated). */
@@ -37,7 +33,9 @@ function Form({ d, cash }: { d: Expenses; cash: Cash | undefined }) {
   const [amount, setAmount] = useState('');
   /** No head picked at first: the first one Growtize lists ("Products sold (at cost)") is never a sensible default. */
   const [head, setHead] = useState<number>(0);
-  const [from, setFrom] = useState<number>(d.payFrom.find((a) => /cash/i.test(a.name))?.id ?? d.payFrom[0]?.id ?? 0);
+  /** `own=1`: opened from I paid something for a payment out of someone's own money (a loan): the first lender. */
+  const { own: ownParam } = useLocalSearchParams<{ own?: string }>();
+  const [from, setFrom] = useState<number>(ownParam === '1' && d.lenders[0] ? own(d.lenders[0].accountId) : (d.payFrom.find((a) => /cash/i.test(a.name))?.id ?? d.payFrom[0]?.id ?? 0));
   const [store, setStore] = useState<number>(STORES[0].id);
   const day = useDay();
   const [note, setNote] = useState('');
@@ -96,55 +94,6 @@ function Form({ d, cash }: { d: Expenses; cash: Cash | undefined }) {
       <ErrorNote error={save.error} />
       <Button title="Save with fingerprint" icon="fingerprint" full busy={save.isPending} disabled={!ready} onPress={() => save.mutate()} />
       <FootNote>Posted in Growtize as a payment voucher, with the receipt when you add one.</FootNote>
-    </Stack>
-  );
-}
-
-/** Optional receipt: take a photo or pick one; the expense is saved without one too. */
-function ReceiptField({ value, onChange }: { value: ReceiptFile | null; onChange: (r: ReceiptFile | null) => void }) {
-  const [problem, setProblem] = useState<string | null>(null);
-  const pick = async (camera: boolean) => {
-    setProblem(null);
-    if (camera) {
-      // the picker declares the camera permission, so Android asks for it before opening the camera
-      const p = await ImagePicker.requestCameraPermissionsAsync();
-      if (!p.granted) {
-        setProblem('The camera is not allowed for Growtize Pulse. Allow it in the phone’s settings, or choose a photo.');
-        return;
-      }
-    }
-    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.6, allowsEditing: false };
-    const res = camera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
-    const a = res.canceled ? undefined : res.assets[0];
-    if (!a) return;
-    const r = toReceipt(a);
-    if (typeof r === 'string') setProblem(r);
-    else onChange(r);
-  };
-  return (
-    <Stack gap={8}>
-      <T v="sm" b color={colors.fg2}>Receipt (optional)</T>
-      {value ? (
-        <Row gap={12}>
-          <Image source={{ uri: value.uri }} style={{ width: 72, height: 72, borderRadius: 12, backgroundColor: colors.sunk }} accessibilityLabel="The receipt photo" />
-          <Stack gap={6} style={{ flex: 1 }}>
-            <T v="xs" muted>Attached. It is sent with the expense.</T>
-            <Pressable accessibilityRole="button" onPress={() => onChange(null)} hitSlop={8}>
-              <T v="sm" b tone="bad">Remove the photo</T>
-            </Pressable>
-          </Stack>
-        </Row>
-      ) : (
-        <Row gap={10}>
-          <View style={{ flex: 1 }}>
-            <Button title="Take a photo" icon="camera" kind="secondary" full onPress={() => void pick(true)} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Button title="Choose a photo" kind="secondary" full onPress={() => void pick(false)} />
-          </View>
-        </Row>
-      )}
-      {problem ? <T v="xs" b tone="bad">{problem}</T> : null}
     </Stack>
   );
 }
