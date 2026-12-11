@@ -106,11 +106,11 @@ describe('Send money and money out of the wallet (§8.10)', () => {
   });
 
   it('sends with a key, confirms with the code alone, and books a payout by its Statement id', async () => {
-    await m.sendMoney({ beneficiaryId: 302, amount: '15000.00', accountId: 31, memo: 'Spices', key: K });
+    await m.sendMoney({ beneficiaryId: 302, amount: '15000.00', accountId: 31, memo: 'Spices', pin: '583920', key: K });
     await m.confirmSend(5001, '123456');
     await m.bookPayout('T 9/1', { accountId: 25, memo: null, key: K });
     expect(post.mock.calls.map((c) => [c[0], c[1]])).toEqual([
-      ['/owner/money/send', { beneficiaryId: 302, amount: '15000.00', accountId: 31, memo: 'Spices', key: K }],
+      ['/owner/money/send', { beneficiaryId: 302, amount: '15000.00', accountId: 31, memo: 'Spices', pin: '583920', key: K }],
       ['/owner/money/send/5001/confirm', { code: '123456' }],
       ['/owner/money/payments-out/T%209%2F1/book', { accountId: 25, memo: null, key: K }],
     ]);
@@ -124,6 +124,41 @@ describe('Send money and money out of the wallet (§8.10)', () => {
     expect(m.isSendCode('123')).toBe(false);
     expect(m.isSendCode('123456789')).toBe(false);
     expect(m.isSendCode('12a4')).toBe(false);
+  });
+});
+
+describe('The transfer PIN (§8.10, growtize-node #193)', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('reads the PIN state and sets it with a fresh fingerprint; a send carries the PIN', async () => {
+    await m.getSendPin();
+    await m.setSendPin({ pin: '583920', password: 'secret' });
+    await m.sendMoney({ beneficiaryId: 302, amount: '1.00', accountId: 31, memo: '', pin: '583920', key: K });
+    expect(get.mock.calls[0][0]).toBe('/owner/money/send/pin');
+    expect(post.mock.calls.map((c) => [c[0], c[1], c[2]?.freshFingerprint])).toEqual([
+      ['/owner/money/send/pin', { pin: '583920', password: 'secret' }, true],
+      ['/owner/money/send', { beneficiaryId: 302, amount: '1.00', accountId: 31, memo: '', pin: '583920', key: K }, true],
+    ]);
+  });
+
+  it('says what is wrong with a PIN before it costs a try', () => {
+    expect(m.pinProblem('58392')).toBe('The transfer PIN is 6 digits.');
+    expect(m.pinProblem('58392a')).toBe('The transfer PIN is 6 digits.');
+    expect(m.pinProblem('777777')).toMatch(/not all one digit/);
+    expect(m.pinProblem('123456')).toMatch(/run/);
+    expect(m.pinProblem('987654')).toMatch(/run/);
+    expect(m.pinProblem('583920')).toBeNull();
+  });
+});
+
+describe('pressPinKey: the in-app PIN keypad (no phone keyboard, autofill or password manager sees the PIN)', () => {
+  it('adds digits up to 6, deletes the last one and ignores anything else', () => {
+    expect(m.pressPinKey('', '5')).toBe('5');
+    expect(m.pressPinKey('5839', '2')).toBe('58392');
+    expect(m.pressPinKey('583920', '7')).toBe('583920');
+    expect(m.pressPinKey('583', 'del')).toBe('58');
+    expect(m.pressPinKey('', 'del')).toBe('');
+    expect(m.pressPinKey('58', 'x')).toBe('58');
   });
 });
 

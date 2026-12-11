@@ -102,7 +102,7 @@ export function rupees(text: string): number | null {
 export const grouped = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
 
 export function AmountField({ value, onChange, help, helpTone, label = 'Amount (Rs)' }: { value: string; onChange: (v: string) => void; help?: string; helpTone?: Tone; label?: string }) {
-  return <Field label={label} value={value} onChangeText={onChange} keyboardType="decimal-pad" inputMode="decimal" selectTextOnFocus help={help} helpTone={helpTone} />;
+  return <Field label={label} value={value} onChangeText={onChange} keyboardType="decimal-pad" inputMode="decimal" autoComplete="off" selectTextOnFocus help={help} helpTone={helpTone} />;
 }
 
 /** A dd-mm-yyyy day, not in the future. */

@@ -8,6 +8,8 @@ import type {
   SendBody,
   SendFee,
   SendPayment,
+  SendPin,
+  SetPinBody,
   AdvancePerson,
   Advances,
   Cash,
@@ -563,7 +565,51 @@ export function sendFee(beneficiaryId: number, amount: string): SendFee {
   return { fee: money(f), total: money(n + f) };
 }
 
+/* the transfer PIN: the demo's Growtize password is anything but "wrong" */
+const pinState = { pin: null as string | null, wrong: 0, lockedUntil: null as number | null };
+const lockText = () => new Date(pinState.lockedUntil! + 5 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
+function checkLock() {
+  if (pinState.lockedUntil !== null && pinState.lockedUntil > Date.now()) refuse(`Sending money is locked until ${lockText()} after 5 wrong PINs or passwords.`);
+  if (pinState.lockedUntil !== null) {
+    pinState.lockedUntil = null;
+    pinState.wrong = 0;
+  }
+}
+function wrongTry(what: 'transfer PIN' | 'password'): never {
+  pinState.wrong += 1;
+  if (pinState.wrong >= 5) {
+    pinState.lockedUntil = Date.now() + 30 * 60_000;
+    refuse(`That ${what} is not right. Sending money is locked for 30 minutes, until ${lockText()}.`);
+  }
+  const left = 5 - pinState.wrong;
+  return refuse(`That ${what} is not right; ${left} ${left === 1 ? 'try' : 'tries'} left.`);
+}
+export function resetSendPin() {
+  pinState.pin = null;
+  pinState.wrong = 0;
+  pinState.lockedUntil = null;
+}
+export const sendPin = (): SendPin => ({ set: pinState.pin !== null, lockedUntil: pinState.lockedUntil !== null && pinState.lockedUntil > Date.now() ? new Date(pinState.lockedUntil).toISOString() : null, triesLeft: 5 - pinState.wrong });
+
+export function setSendPin(b: SetPinBody): SendPin {
+  checkLock();
+  if (!/^\d{6}$/.test(b.pin)) refuse('The transfer PIN is 6 digits.');
+  if (pinState.pin === null && !b.password) refuse('Enter your Growtize password to set the transfer PIN.');
+  if (pinState.pin !== null && !b.password && !b.currentPin) refuse('Enter your current transfer PIN or your Growtize password.');
+  if (b.password !== undefined && b.password === 'wrong') wrongTry('password');
+  if (b.password === undefined && b.currentPin !== pinState.pin) wrongTry('transfer PIN');
+  pinState.pin = b.pin;
+  pinState.wrong = 0;
+  return sendPin();
+}
+
 export function sendMoney(b: SendBody): SendPayment {
+  checkLock();
+  if (pinState.pin === null) refuse('Set your transfer PIN first.');
+  if (!b.pin) refuse('Enter your transfer PIN.');
+  // a refused start frees the key (nothing is kept for it), so the same key with the right PIN goes on
+  if (b.pin !== pinState.pin) wrongTry('transfer PIN');
+  pinState.wrong = 0;
   const again = sendKeys.get(b.key);
   if (again !== undefined) return structuredClone(sends.find((x) => x.id === again)!);
   const p = payees.find((x) => x.id === b.beneficiaryId) ?? refuse('That is not one of the wallet\'s beneficiaries.');
