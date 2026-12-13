@@ -70,6 +70,7 @@ export function QuickActions({ approvals, courierPayments }: { approvals: number
             <ActionTile key="b" icon="refresh" tone="blue" label="Ask the couriers" onPress={go('/(tabs)/couriers')} />,
             <ActionTile key="c" icon="target" tone="grey" label="Monthly targets" onPress={go('/me/targets')} />,
             <ActionTile key="d" icon="receipt" tone="amber" label="Expenses" onPress={go('/money/expenses')} />,
+            <ActionTile key="e" icon="box" tone="blue" label="Stock count" onPress={go('/stock-count')} />,
           ]}
         </Group>
       </Sheet>
