@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { router } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { confirmSend, getBeneficiaries, getSendFee, getSendPayment, getSendPin, isSendCode, MEMO_MAX, PIN_LENGTH, pinProblem, sendMoney, setSendPin, type Beneficiaries, type SendPayment, type SendPin } from '@/api/money';
+import { confirmSend, getBeneficiaries, getSendFee, getSendPayment, getSendPin, isSendCode, MEMO_MAX, PIN_LENGTH, pinProblem, payForTarget, sendMoney, setSendPin, type Beneficiaries, type PayFor, type SendPayment, type SendPin } from '@/api/money';
 import { date, rs, time, toNumber } from '@/lib/format';
 import { Field } from '@/features/couriers/ui';
 import { PinPad } from '@/features/money/PinPad';
+import { PayForPicker } from '@/features/money/PayFor';
 import { AmountField, ChoiceChips, ErrorNote, FootNote, rupees, useKey } from '@/features/money/ui';
 import { AppBar, Button, Card, ErrorState, KV, Loading, Screen, Sheet, Stack } from '@/ui/components';
 import { T } from '@/ui/Text';
@@ -143,7 +144,7 @@ function SendForm({ d, pinState, onSent, onChangePin }: { d: Beneficiaries; pinS
   const blocked = d.rows.filter((r) => !r.payable);
   const [to, setTo] = useState<number | null>(payable[0]?.id ?? null);
   const [amount, setAmount] = useState('');
-  const [bookTo, setBookTo] = useState<number | null>(null);
+  const [payFor, setPayFor] = useState<PayFor>({ kind: 'account', accountId: null });
   const [memo, setMemo] = useState('');
   const [pin, setPin] = useState('');
   const { key } = useKey();
@@ -169,10 +170,12 @@ function SendForm({ d, pinState, onSent, onChangePin }: { d: Beneficiaries; pinS
   const short = balance !== null && total !== null && total > balance;
   const needsAccount = !!who && !who.own;
   const [asking, setAsking] = useState(false);
-  const ready = !!who && amountText !== null && !short && (!needsAccount || bookTo !== null);
+  const target = payForTarget(payFor);
+  const ready = !!who && amountText !== null && !short && (!needsAccount || target !== null);
+  const paysName = !target ? '' : 'accountId' in target ? (d.bookTo.find((a) => a.id === target.accountId)?.name ?? '') : `${d.vendors.find((v) => v.id === target.supplierId)?.name ?? ''}’s ${target.billIds ? (target.billIds.length === 1 ? 'bill' : `${target.billIds.length} bills`) : 'oldest bills'}`;
 
   const send = useMutation({
-    mutationFn: () => sendMoney({ beneficiaryId: who!.id, amount: amountText!, accountId: needsAccount ? bookTo : null, memo: memo.trim(), pin, key }),
+    mutationFn: () => sendMoney({ beneficiaryId: who!.id, amount: amountText!, accountId: null, ...(needsAccount ? target : {}), memo: memo.trim(), pin, key }),
     onSuccess: (p) => {
       setPin('');
       onSent(p);
@@ -203,7 +206,6 @@ function SendForm({ d, pinState, onSent, onChangePin }: { d: Beneficiaries; pinS
         value={to}
         onChange={(id) => {
           setTo(id);
-          setBookTo(null);
         }}
         help={who ? `${who.bank} ${who.account}${who.own ? ' · your own account' : ''}` : undefined}
       />
@@ -222,7 +224,7 @@ function SendForm({ d, pinState, onSent, onChangePin }: { d: Beneficiaries; pinS
         </Card>
       ) : null}
       {needsAccount ? (
-        <ChoiceChips label="Book it to" items={d.bookTo.map((a) => ({ key: a.id, label: a.name }))} value={bookTo} onChange={setBookTo} help={bookTo === null ? 'The account this payment is for. Paying a vendor’s bills? Pay them in the portal, so the bills are marked paid.' : undefined} />
+        <PayForPicker bookTo={d.bookTo} vendors={d.vendors} value={payFor} onChange={setPayFor} accountLabel="Book it to" amount={n} />
       ) : who ? (
         <T v="xs" muted>To your own bank: booked from the wallet Statement as a transfer to yourself.</T>
       ) : null}
@@ -244,7 +246,7 @@ function SendForm({ d, pinState, onSent, onChangePin }: { d: Beneficiaries; pinS
               <T v="eyebrow">Sending</T>
               <T v="kpi">{rs(fee.data?.total ?? amountText)}</T>
               <T v="sm">{`to ${who.title}`}</T>
-              <T v="xs" muted>{`${who.bank} ${who.account}${fee.data?.fee != null ? ` · wallet fee ${rs(fee.data.fee)}` : ''}${needsAccount ? ` · booked to ${d.bookTo.find((a) => a.id === bookTo)?.name ?? ''}` : ''}`}</T>
+              <T v="xs" muted>{`${who.bank} ${who.account}${fee.data?.fee != null ? ` · wallet fee ${rs(fee.data.fee)}` : ''}${needsAccount ? ` · pays ${paysName}` : ''}`}</T>
             </Stack>
             <PinPad
               label="Your transfer PIN"

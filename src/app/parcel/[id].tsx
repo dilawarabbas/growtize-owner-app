@@ -15,7 +15,7 @@ import {
   type Parcel,
   type ParcelStatus,
 } from '@/api/couriers';
-import { date, rs } from '@/lib/format';
+import { date, rs, toNumber } from '@/lib/format';
 import { storeName } from '@/lib/stores';
 import { blankPhones, plural, statusInfo, when } from '@/features/couriers/util';
 import { AppBar, Button, Card, Empty, ErrorState, Grid, Loading, Pill, Row, Screen, Stack } from '@/ui/components';
@@ -150,7 +150,8 @@ function StatusCard({ o, p, latest, payment, usualDays }: { o: OrderBrief; p: Pa
   const [now] = useState(() => Date.now());
   const silent = lastAt ? Math.floor((now - new Date(lastAt).getTime()) / 86_400_000) : null;
   const pay = payout(o, status, payment, usualDays);
-  const cod = p ? (p.cod ? rs(p.cod.amount) : 'Prepaid') : o.paymentMethod === 'cod' ? rs(o.totals.total) : 'Prepaid';
+  // what the courier collects: the total less anything paid ahead (as Growtize's parcel cod.amount)
+  const cod = p ? (p.cod ? rs(p.cod.amount) : 'Prepaid') : o.paymentMethod === 'cod' ? rs(toNumber(o.totals.total) - toNumber(o.paidAhead)) : 'Prepaid';
   return (
     <Card>
       <Pill tone={st.tone}>{st.label}</Pill>

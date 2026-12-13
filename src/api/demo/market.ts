@@ -100,6 +100,10 @@ function row(d: Def): MarketRow {
     .filter((o) => decided.get(o.matchId) !== 'rejected')
     .sort((a, b) => Number(a.comparable) - Number(b.comparable));
   const full = d.costs[0] + d.costs[1] + d.costs[2];
+  // as Growtize (13-12-2026): marketing 5% of our price; the nightly floor = full cost + 10% minimum profit, after
+  // marketing, up to Rs 5; the suggested price and the price to beat the cheapest are never below it
+  const marketing = Math.round(d.price * 0.05 * 100) / 100;
+  const nightly = Math.ceil((full * 1.1) / 0.95 / 5) * 5;
   // the service's flags: to_review while a suggested match is left
   const flags: CompetitorFlag[] = [...d.flags.filter((f) => f !== 'to_review'), ...(offers.some((o) => o.state === 'suggested') ? (['to_review'] as const) : [])];
   return {
@@ -118,6 +122,8 @@ function row(d: Def): MarketRow {
     offers,
     basis: offers.some((o) => o.state === 'confirmed') ? 'confirmed' : 'suggested',
     costs: { purchase: money(d.costs[0]), packing: money(d.costs[1]), other: money(d.costs[2]) },
+    marketing: money(marketing),
+    profit: money(d.price - full - marketing),
     advice: {
       position: flags.includes('above_market') ? 'above_market' : flags.includes('below_market') ? 'below_market' : 'at_market',
       belowOurCost: flags.includes('below_cost'),
@@ -125,8 +131,9 @@ function row(d: Def): MarketRow {
       lowest: money(d.lowest),
       median: money(d.median),
       floor: money(d.floor),
-      suggested: money(d.suggested),
-      beatCheapest: money(d.beat),
+      nightlyFloor: money(nightly),
+      suggested: money(Math.max(d.suggested, nightly)),
+      beatCheapest: money(Math.max(d.beat, nightly)),
     },
     flags,
     sales30: { qty: d.sold, amount: money(d.stake) },

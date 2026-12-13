@@ -30,9 +30,12 @@ export function demoInbox(kind: InboxKind | undefined, offset: number): Inbox {
     .sort((a, b) => a.askedAt.localeCompare(b.askedAt));
   const counts: Inbox['counts'] = { refund: 0, discount: 0, phone_order: 0, points: 0, writeoff: 0, price: 0, stock: 0, campaign: 0 };
   for (const r of waiting) counts[r.kind] += 1;
-  const totalAmount = waiting.filter((r) => r.unit === 'rupees').reduce((a, r) => a + Number(r.amount), 0).toFixed(2);
+  // as Growtize (13-12-2026): the rupees asked for (approvals only), and each other kind of figure on its own
+  const sum = (source: InboxItem['source']) => waiting.filter((r) => r.source === source && r.unit === 'rupees' && r.amount !== null).reduce((a, r) => a + Number(r.amount), 0).toFixed(2);
+  const totalAmount = sum('approval');
+  const amounts = { asked: totalAmount, marginChange: sum('price_batch'), stockValue: sum('stock_repair') };
   const rows = waiting.filter((r) => !kind || r.kind === kind);
-  return { rows: rows.slice(offset, offset + 50), total: rows.length, counts, totalAmount };
+  return { rows: rows.slice(offset, offset + 50), total: rows.length, counts, totalAmount, amounts };
 }
 
 const notFound = (what: string) => new ApiError(404, 'NOT_FOUND', `There is no such ${what}.`);

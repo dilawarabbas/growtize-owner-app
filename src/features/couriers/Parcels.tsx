@@ -175,6 +175,8 @@ function CitySheet({ visible, value, onClose, onPick }: { visible: boolean; valu
 function codText(p: Parcel): { text: string; warn: boolean } {
   if (!p.cod) return { text: 'Prepaid', warn: false };
   if (p.cod.paid) return { text: `COD ${rs(p.cod.amount)}${p.cod.paidAt ? ` · paid ${date(p.cod.paidAt).slice(0, 5)}` : ' · paid'}`, warn: false };
+  // received in the books before the courier says paid (an early payment, a remittance)
+  if (p.cod.paidInBooks) return { text: `COD ${rs(p.cod.amount)} · paid in the books`, warn: false };
   // before delivery nothing is owed yet; the design shows "not paid" on open COD parcels
   return { text: `COD ${rs(p.cod.amount)}${p.status === 'returned' || p.status === 'lost' ? '' : ' · not paid'}`, warn: p.status !== 'returned' && p.status !== 'lost' };
 }

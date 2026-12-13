@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { applyOutcomes, getOwnerCouriers, type ApplyResult, type ProposedGroup } from '@/api/couriers';
 import { ApiError } from '@/api/client';
 import { count, time } from '@/lib/format';
+import { storeName, useStore } from '@/lib/stores';
 import { periodRange } from '@/features/couriers/Overview';
 import { CheckBox } from '@/features/couriers/ui';
 import { actionError, OUTCOME, OUTCOME_STATUS, outcomeNote, plural } from '@/features/couriers/util';
@@ -14,7 +15,7 @@ import { Icon } from '@/ui/Icon';
 import { T } from '@/ui/Text';
 import { colors, TOUCH } from '@/ui/theme';
 
-/** A group the apply route takes as { group: { courierAccountId, outcome } } (contract §2: delivered, returned or lost). */
+/** A group the apply route takes as { group: { courierAccountId, outcome, storeId? } } (contract §2: delivered, returned or lost). */
 type Group = ProposedGroup;
 const groupKey = (g: ProposedGroup) => `${g.courierAccountId}:${g.outcome}`;
 
@@ -24,9 +25,9 @@ type Done = { applied: number; skipped: ApplyResult['skipped']; failed: { group:
 export default function ApplyOutcomesScreen() {
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
-  // Every store's groups, whatever store is picked: applying a group closes its parcels in every store (growtize-node
-  // couriers/service.ts applyGroup has no store), so a one-store count would promise fewer than are applied.
-  const q = useQuery({ queryKey: ['couriers', null, '30d'], queryFn: () => getOwnerCouriers({ ...periodRange('30d'), store: null }) });
+  // The groups of the store picked (or every store); applying sends that store, so only its parcels close (§2, 13-12-2026)
+  const [store] = useStore();
+  const q = useQuery({ queryKey: ['couriers', store, '30d'], queryFn: () => getOwnerCouriers({ ...periodRange('30d'), store }) });
   const groups = useMemo(() => (q.data?.groups ?? []).filter((g) => g.parcels > 0), [q.data]);
   const [off, setOff] = useState<Record<string, boolean>>({});
   const [seeded, setSeeded] = useState(false);
@@ -51,7 +52,7 @@ export default function ApplyOutcomesScreen() {
       for (let i = 0; i < list.length; i++) {
         const g = list[i]!;
         try {
-          const r = await applyOutcomes({ group: { courierAccountId: g.courierAccountId, outcome: g.outcome } });
+          const r = await applyOutcomes({ group: { courierAccountId: g.courierAccountId, outcome: g.outcome, ...(store === null ? {} : { storeId: store }) } });
           out.applied += r.applied.length;
           out.skipped.push(...r.skipped);
         } catch (e) {
@@ -71,7 +72,7 @@ export default function ApplyOutcomesScreen() {
   });
 
   const checked = q.data?.lastCheck?.at;
-  const sub = `What the couriers report, all stores${checked ? ` · checked ${time(checked)}` : ''}`;
+  const sub = `What the couriers report, ${store === null ? 'all stores' : storeName(store)}${checked ? ` · checked ${time(checked)}` : ''}`;
 
   if (done) {
     return (

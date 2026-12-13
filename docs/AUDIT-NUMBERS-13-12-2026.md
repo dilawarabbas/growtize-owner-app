@@ -111,3 +111,15 @@ Fixed, with tests where there is logic:
 - **MO6**: an amount above the book balance warns instead of blocking (Growtize accepts it) in I paid something, expenses, advances, dues and loans; the wallet badge reads "Not linked yet"; supplier-bill and salary help text says where they are paid; payout ids typed as numbers.
 
 Checked on the Pixel 8 in demo mode (nothing sent to live Growtize): Today, Brief, Numbers (Sales, Profit, Operations), Couriers (Overview, Payments, a payment's orders), the part-paid order, Market size, I paid something (Electricity meters, low-balance warning) and the campaign approve sheet (closed without approving).
+
+## 6. Growtize fixes live, and the app follows them (13-12-2026)
+
+All seven server items in §2 are fixed and live on Growtize (growtize-node PR #242, merge 8e878532, deployed 13-12-2026 19:27 PKT). Checked in the code; the new vendor-bills route answers on live. The app now follows them:
+
+1. Today's target bar and pace compare the target with `month.targetSales` (the stores with a target) and say so when that is not every store's sales.
+2. Parcels show what the courier collects (`cod.amount` = total − paid ahead) and "paid in the books" (`cod.paidInBooks`); the order fallback takes paid ahead off too.
+3. Apply outcomes shows the picked store's groups and sends `storeId`, so only that store's parcels close.
+4. Market shows Growtize's profit after marketing, the marketing share, labour in "Other", and the lowest price nightly pricing keeps; Today's "priced below our cost" is our own sizes under cost.
+5. Send money and Book it can pay a vendor's bills: pick the vendor, tick bills (none ticked: oldest first). Never an account and a vendor together.
+6. Approvals and Today show the rupees asked for only (`totalAmount`); a stock card to investigate has no amount ("value not set").
+7. No app change needed (reports, same-weekday comparison and courier names are Growtize's).

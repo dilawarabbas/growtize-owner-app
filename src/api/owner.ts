@@ -13,8 +13,11 @@ export type Today = {
     /** the same weekday last week, up to the current hour (so far against so far) */
     sameWeekdayLastWeek: { orders: number; sales: string };
     byHour: { hour: number; today: string; lastWeek: string }[];
-    /** target, paceTarget and neededPerDay are null with no target set (§6) */
-    month: { sales: string; orders: number; target: string | null; paceTarget: string | null; neededPerDay: string | null };
+    /**
+     * target, paceTarget and neededPerDay are null with no target set (§6). targetSales (13-12-2026): the month's sales of
+     * the stores with a target, null with none; compare the target with it, never with sales (every store chosen).
+     */
+    month: { sales: string; orders: number; target: string | null; targetSales: string | null; paceTarget: string | null; neededPerDay: string | null };
   };
   /** the inbox: every card, the money kinds' total, the oldest card's age */
   approvals: { count: number; total: string; oldestHours: number | null };
@@ -37,6 +40,7 @@ export type Today = {
     /** amount: what the courier says it paid (null when it does not say); issuedOn: the courier's day */
     items: { id: number; courier: string; amount: string | null; issuedOn: string | null; overdue: boolean }[];
   } | null;
+  /** belowCost (13-12-2026): our sizes priced under their full cost */
   market: { belowCost: number; roomToRaise: number; toReview: number };
   /** null when the cash forecast cannot be worked out; firstShortDay null with no short day in its 30 days */
   cash: { total: string; firstShortDay: string | null; billsDueThisWeek: string } | null;

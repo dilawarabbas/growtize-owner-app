@@ -171,7 +171,7 @@ function ids(count: number, from: number): number[] {
 
 export function apply(body: ApplyBody): ApplyResult {
   if ('group' in body) {
-    const g = ownerCouriers(null).groups.find((x) => x.courierAccountId === body.group.courierAccountId && x.outcome === body.group.outcome);
+    const g = ownerCouriers(body.group.storeId ?? null).groups.find((x) => x.courierAccountId === body.group.courierAccountId && x.outcome === body.group.outcome);
     return { applied: ids(g?.parcels ?? 0, 70_000 + body.group.courierAccountId * 1000), skipped: [] };
   }
   return { applied: body.orderIds, skipped: [] };
@@ -260,7 +260,8 @@ function makeParcels(): Parcel[] {
     status,
     lastEvent: { text, at: at(lastDays, lastAt) },
     daysWithCourier: Math.max(1, sent - lastDays) || 1,
-    cod: cod === null ? null : { amount: cod.toFixed(2), paid: paid !== null, paidAt: paid === null ? null : at(paid, '11:00') },
+    // PS-118377: Sonic paid it early into the wallet, so the books have it before Sonic says paid (Growtize #228)
+    cod: cod === null ? null : { amount: cod.toFixed(2), paid: paid !== null, paidAt: paid === null ? null : at(paid, '11:00'), paidInBooks: paid !== null || orderNo === 'PS-118377' },
   }));
   // more parcels so paging can be tried; status weights follow the design's counts
   const weights: [ParcelStatus, number][] = [['delivered', 60], ['in_transit', 12], ['out_for_delivery', 6], ['returned', 9], ['coming_back', 3], ['no_news', 2], ['unknown', 6], ['lost', 2]];
@@ -293,7 +294,7 @@ function makeParcels(): Parcel[] {
       status,
       lastEvent: { text: TEXT[status], at: at(Math.max(0, sent - 2), '12:00') },
       daysWithCourier: Math.min(sent, 2 + (i % 4)),
-      cod: cod === null ? null : { amount: cod.toFixed(2), paid, paidAt: paid ? at(Math.max(0, sent - 4), '11:00') : null },
+      cod: cod === null ? null : { amount: cod.toFixed(2), paid, paidAt: paid ? at(Math.max(0, sent - 4), '11:00') : null, paidInBooks: paid },
     });
   }
   return out;
@@ -311,7 +312,7 @@ export function parcels(f: ParcelFilters, offset: number): ParcelPage {
       (!f.store || p.storeId === f.store) &&
       (!f.courier || p.courierAccountId === f.courier) &&
       (!f.city || (p.city ?? '').toLowerCase() === f.city.toLowerCase()) &&
-      (!f.codUnpaid || (p.cod !== null && !p.cod.paid)) &&
+      (!f.codUnpaid || (p.cod !== null && !p.cod.paid && !p.cod.paidInBooks)) &&
       (!q || (p.orderNo ?? '').toUpperCase().includes(q) || p.trackingNo.toUpperCase().replace(/\s+/g, '').includes(q)),
   );
   // counts follow every filter but status; with none, the design's figures

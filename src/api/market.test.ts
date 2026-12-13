@@ -1,4 +1,4 @@
-import { notCounted, profitAtPrice, suggestedBelowFloor, type CompetitorOffer, type CompetitorRow } from './market';
+import { notCounted, profitOf, suggestedBelowFloor, type CompetitorOffer, type CompetitorRow } from './market';
 
 jest.mock('./client', () => ({ api: {} }));
 
@@ -17,16 +17,20 @@ describe('suggestedBelowFloor', () => {
   });
 });
 
-describe('profitAtPrice', () => {
-  it('gives the loss a sale and its share of our price when we sell below full cost', () => {
-    expect(profitAtPrice('2750.00', '3000.00')).toEqual({ cost: 3000, amount: -250, pct: -250 / 2750 * 100 });
+const sale = (price: string, fullCost: string | null, marketing: string | null = null, profit: string | null = null) => ({ price, fullCost, marketing, profit });
+
+describe('profitOf', () => {
+  it('uses Growtize’s profit after marketing when it sends one', () => {
+    expect(profitOf(sale('1000.00', '800.00', '50.00', '150.00'))).toEqual({ cost: 800, marketing: 50, amount: 150, pct: 15 });
+    expect(profitOf(sale('2750.00', '2720.00', '137.50', '-107.50'))).toEqual({ cost: 2720, marketing: 137.5, amount: -107.5, pct: -107.5 / 2750 * 100 });
   });
-  it('gives the profit a sale when we sell above full cost', () => {
-    expect(profitAtPrice('1000.00', '800.00')).toEqual({ cost: 800, amount: 200, pct: 20 });
+  it('gives the price over the full cost when there is no marketing figure', () => {
+    expect(profitOf(sale('2750.00', '3000.00'))).toEqual({ cost: 3000, marketing: null, amount: -250, pct: -250 / 2750 * 100 });
+    expect(profitOf(sale('1000.00', '800.00'))).toEqual({ cost: 800, marketing: null, amount: 200, pct: 20 });
   });
   it('is null with no full cost, or no price to divide by', () => {
-    expect(profitAtPrice('1000.00', null)).toBeNull();
-    expect(profitAtPrice('0.00', '800.00')).toBeNull();
+    expect(profitOf(sale('1000.00', null))).toBeNull();
+    expect(profitOf(sale('0.00', '800.00'))).toBeNull();
   });
 });
 

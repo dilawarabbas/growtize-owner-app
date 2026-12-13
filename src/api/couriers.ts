@@ -185,8 +185,11 @@ export const getOwnerCouriers = (q: { from: string; to: string; store: number | 
 /** POST /courier-tracking/apply → { applied, skipped } (CourierService.apply). */
 export type ApplyResult = { applied: number[]; skipped: { orderId: number; reason: string }[] };
 
-/** Existing { orderIds (≤ 200), outcome }, or §3 { group: { courierAccountId, outcome } }. Needs the fingerprint (the client asks). */
-export type ApplyBody = { orderIds: number[]; outcome: Outcome } | { group: { courierAccountId: number; outcome: Outcome } };
+/**
+ * Existing { orderIds (≤ 200), outcome }, or §3 { group: { courierAccountId, outcome, storeId? } }: with storeId, that
+ * store's parcels only (13-12-2026). Needs the fingerprint (the client asks).
+ */
+export type ApplyBody = { orderIds: number[]; outcome: Outcome } | { group: { courierAccountId: number; outcome: Outcome; storeId?: number } };
 
 export const applyOutcomes = (body: ApplyBody) => api.post<ApplyResult>('/courier-tracking/apply', body, { demo: () => demo.apply(body) });
 
@@ -215,7 +218,8 @@ export type Parcel = {
   lastEvent: { text: string; at: string } | null;
   daysWithCourier: number;
   /** null for a prepaid order */
-  cod: { amount: string; paid: boolean; paidAt: string | null } | null;
+  /** amount: what the courier collects (total − paid ahead); paid: the courier's word; paidInBooks: received in the books (13-12-2026) */
+  cod: { amount: string; paid: boolean; paidAt: string | null; paidInBooks: boolean } | null;
 };
 
 /**
@@ -259,6 +263,8 @@ export type OrderBrief = {
   paymentMethod: string;
   paid: boolean;
   totals: { total: string };
+  /** paid before delivery against a COD order: the courier collects the total less this */
+  paidAhead?: string;
   customer: { city: string | null };
   booking: { requested: boolean; courierAccountId: number | null; courierName: string | null; trackingNo: string | null };
 };

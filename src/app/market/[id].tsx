@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import { cachedSizes, decideMatch, getMarketSize, notCounted, packText, POSITION_LABEL, profitAtPrice, sizeName, suggestedBelowFloor, type CompetitorOffer, type CompetitorRow } from '@/api/market';
+import { cachedSizes, decideMatch, getMarketSize, notCounted, packText, POSITION_LABEL, profitOf, sizeName, suggestedBelowFloor, type CompetitorOffer, type CompetitorRow } from '@/api/market';
 import { count, date, pct, rs, rsShort, time, toNumber } from '@/lib/format';
 import { AppBar, Button, Card, Empty, ErrorState, Loading, Pill, Row, Screen, Stack } from '@/ui/components';
 import { Legend } from '@/ui/charts';
@@ -138,21 +138,23 @@ function Costs({ r }: { r: CompetitorRow }) {
   }
   const full = toNumber(r.fullCost);
   const floor = r.advice.floor === null ? null : toNumber(r.advice.floor);
-  const gain = profitAtPrice(r.price, r.fullCost)!;
+  const gain = profitOf(r)!;
   const loss = gain.amount < 0;
   // the floor is the full cost rounded up to the rupee (growtize-node catalog/competitors.ts): shown only when it differs by a rupee or more
   const floorLabel = floor === null || floor - full < 1 ? null : 'Lowest price without a loss';
   const rows: Cell[][] = [
     [{ text: 'Goods', muted: true }, { text: r.costs.purchase === null ? '–' : rs(r.costs.purchase) }],
     [{ text: 'Packing', muted: true }, { text: rs(r.costs.packing) }],
-    [{ text: 'Other (wastage, shipping in, overhead)', muted: true }, { text: rs(r.costs.other) }],
+    [{ text: 'Other (wastage, shipping in, overhead, labour)', muted: true }, { text: rs(r.costs.other) }],
     [{ text: 'Full cost', bold: true }, { text: rs(full), bold: true }],
     [{ text: 'Our price' }, { text: rs(r.price) }],
+    ...(gain.marketing === null ? [] : [[{ text: 'Marketing (share of our price)', muted: true }, { text: rs(gain.marketing) }]]),
     [
-      { text: `${loss ? 'Loss' : 'Profit'} a sale before marketing (${loss ? '−' : ''}${pct(Math.abs(gain.pct))} of our price)`, bold: true, tone: loss ? 'bad' : 'ok' },
+      { text: `${loss ? 'Loss' : 'Profit'} a sale ${gain.marketing === null ? 'before' : 'after'} marketing (${loss ? '−' : ''}${pct(Math.abs(gain.pct))} of our price)`, bold: true, tone: loss ? 'bad' : 'ok' },
       { text: rs(Math.abs(gain.amount)), bold: true, tone: loss ? 'bad' : 'ok' },
     ],
     ...(floorLabel && floor !== null ? [[{ text: floorLabel }, { text: rs(floor) }]] : []),
+    ...(r.advice.nightlyFloor ? [[{ text: 'Lowest price nightly pricing keeps' }, { text: rs(r.advice.nightlyFloor) }]] : []),
     ...(r.advice.beatCheapest ? [[{ text: 'Price to beat the cheapest' }, { text: rs(r.advice.beatCheapest) }]] : []),
   ];
   return (

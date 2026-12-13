@@ -42,8 +42,8 @@ const FILTERS: { key: InboxFilter; label: string; always: boolean }[] = [
 
 type Decided = { item: InboxItem; index: number; status: ApprovalStatus; message: string };
 const keyOf = (it: InboxItem) => `${it.source}:${it.id}`;
-/** Counted in Growtize's totalAmount: rupees (every kind but points). */
-const inTotalAmount = (it: InboxItem) => it.unit === 'rupees';
+/** Counted in Growtize's totalAmount: the rupees people ask for (approvals in rupees; not price batches or stock repairs). */
+const inTotalAmount = (it: InboxItem) => it.source === 'approval' && it.unit === 'rupees' && it.amount !== null;
 
 function meta(it: InboxItem): string {
   if (it.askedBy === null) return it.kind === 'stock' ? 'Found by the stock check, with its evidence' : '';
@@ -181,7 +181,7 @@ export default function ApprovalsScreen() {
 
   const oldest = oldestAt ? ago(oldestAt).replace(/ ago$/, '') : null;
   const summary =
-    waiting === null ? '' : [`${waiting} waiting`, waiting && rupees !== null ? `${rs(rupees)} in total` : null, oldest && waiting ? `oldest ${oldest}` : null].filter(Boolean).join(' · ');
+    waiting === null ? '' : [`${waiting} waiting`, waiting && rupees !== null ? `${rs(rupees)} asked` : null, oldest && waiting ? `oldest ${oldest}` : null].filter(Boolean).join(' · ');
 
   const header = (
     <View style={{ backgroundColor: colors.bg, flexDirection: 'row', alignItems: 'flex-start', paddingTop: 16, paddingLeft: 16, paddingRight: 8, gap: 8 }}>
