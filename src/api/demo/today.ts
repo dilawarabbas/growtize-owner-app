@@ -14,9 +14,9 @@ const all: Today = {
       today: String(v * 3200),
       lastWeek: String([2, 1, 0, 0, 1, 1, 2, 3, 6, 9, 10, 11, 12, 13, 12, 14, 13, 12, 11, 10, 8, 6, 4, 3][hour]! * 3200),
     })),
-    month: { sales: '9840000.00', orders: 5412, target: '10500000.00', paceTarget: '10150000.00', neededPerDay: '660000.00' },
+    month: { sales: '9840000.00', orders: 5412, target: '22000000.00', targetSales: '8900000.00', paceTarget: '9225806.45', neededPerDay: '689473.68' },
   },
-  approvals: { count: 8, total: '36260.00', oldestHours: 3 },
+  approvals: { count: 8, total: '5080.00', oldestHours: 3 },
   operations: { toVerify: 42, toPack: 63, toBook: 18, oldestHours: { toVerify: 2, toPack: 5, toBook: 1 }, onHold: 9, notResponding: 14, stuckOverADay: 5 },
   couriers: { deliveredPct: 86, returnedPct: 9, silent: 37, codOwed: '1260000.00', codOver15Days: '180000.00' },
   courierPayments: {
@@ -49,7 +49,7 @@ export function demoToday(store: number | null): Today {
       today: { orders: Math.round(all.sales.today.orders * f), sales: m(all.sales.today.sales), avgOrder: all.sales.today.avgOrder },
       sameWeekdayLastWeek: { orders: Math.round(all.sales.sameWeekdayLastWeek.orders * f), sales: m(all.sales.sameWeekdayLastWeek.sales) },
       byHour: all.sales.byHour.map((h) => ({ hour: h.hour, today: m(h.today), lastWeek: m(h.lastWeek) })),
-      month: { ...all.sales.month, sales: m(all.sales.month.sales), orders: Math.round(all.sales.month.orders * f), target: m(all.sales.month.target!), paceTarget: m(all.sales.month.paceTarget!), neededPerDay: m(all.sales.month.neededPerDay!) },
+      month: { ...all.sales.month, sales: m(all.sales.month.targetSales!), orders: Math.round(all.sales.month.orders * f), target: m(all.sales.month.target!), targetSales: m(all.sales.month.targetSales!), paceTarget: m(all.sales.month.paceTarget!), neededPerDay: m(all.sales.month.neededPerDay!) },
     },
     cash: store === 3 ? null : all.cash,
   };

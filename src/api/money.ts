@@ -459,8 +459,21 @@ export const saveCashCount = (b: CashCountBody) => api.post<CashCountRow>(`${P}/
 
 /** `own`: the owner's own bank (no account to book to). `payable: false` cannot be picked; `why` says why. */
 export type Beneficiary = { id: number; title: string; bank: string; account: string; own: boolean; payable: boolean; why: string | null };
-/** `balance`: what the wallet can pay now. `bookTo`: the accounts a payment can be booked to. */
-export type Beneficiaries = { rows: Beneficiary[]; balance: string | null; bookTo: IdName[] };
+/** `balance`: what the wallet can pay now. `bookTo`: the accounts a payment can be booked to. `vendors`: the suppliers whose bills a payment can pay (13-12-2026). */
+export type Beneficiaries = { rows: Beneficiary[]; balance: string | null; bookTo: IdName[]; vendors: IdName[] };
+/** One of a vendor's bills still to pay, oldest first (`left` = total − paid). */
+export type VendorBill = { id: number; code: string; supplier: string; billDate: string; supplierRef: string | null; total: string; paid: string; left: string };
+/** At most this many bills in one payment (Growtize: billIds 1–60). */
+export const BILLS_MAX = 60;
+
+/** What a payment pays: an account, or a vendor's bills (the ones ticked; none ticked = their oldest first). */
+export type PayFor = { kind: 'account'; accountId: number | null } | { kind: 'vendor'; supplierId: number | null; billIds: number[] };
+/** The body's part for it, never an account and a vendor together; null until the account or vendor is picked. */
+export function payForTarget(v: PayFor): { accountId: number } | { supplierId: number; billIds?: number[] } | null {
+  if (v.kind === 'account') return v.accountId === null ? null : { accountId: v.accountId };
+  if (v.supplierId === null) return null;
+  return v.billIds.length ? { supplierId: v.supplierId, billIds: v.billIds.slice(0, BILLS_MAX) } : { supplierId: v.supplierId };
+}
 export type SendFee = { fee: string | null; total: string | null };
 
 export type SendStatus = 'code_sent' | 'under_review' | 'sent' | 'paid' | 'failed';
@@ -484,8 +497,11 @@ export type SendPayment = {
   error: string | null;
   createdAt: string;
 };
-/** `accountId` is needed for anyone but `own`; `memo` ≤ 200; `pin`: the transfer PIN (never kept on the phone). */
-export type SendBody = Keyed & { beneficiaryId: number; amount: string; accountId: number | null; memo: string; pin: string };
+/**
+ * For anyone but `own`, `accountId` or (13-12-2026) `supplierId` with `billIds` (only with a supplier, 1–60), never both;
+ * `memo` ≤ 200; `pin`: the transfer PIN (never kept on the phone).
+ */
+export type SendBody = Keyed & { beneficiaryId: number; amount: string; accountId: number | null; supplierId?: number | null; billIds?: number[] | null; memo: string; pin: string };
 export const MEMO_MAX = 200;
 
 /**
@@ -517,6 +533,8 @@ export const getSendPin = () => api.get<SendPin>(`${P}/send/pin`, { demo: () => 
 export const setSendPin = (b: SetPinBody) => api.post<SendPin>(`${P}/send/pin`, b, { freshFingerprint: true, demo: () => demo.setSendPin(b) });
 
 export const getBeneficiaries = () => api.get<Beneficiaries>(`${P}/send/beneficiaries`, { demo: () => demo.beneficiaries() });
+/** A vendor's bills still to pay, oldest first (owner, no fingerprint). */
+export const getVendorBills = (supplierId: number) => api.get<VendorBill[]>(`${P}/send/vendors/${supplierId}/bills`, { demo: () => demo.vendorBills(supplierId) });
 export const getSendFee = (beneficiaryId: number, amount: string) =>
   api.get<SendFee>(`${P}/send/fee`, { query: { beneficiaryId, amount }, demo: () => demo.sendFee(beneficiaryId, amount) });
 /** **F key**, a fresh fingerprint every time: the wallet texts the owner a code (`code_sent`); the same key answers the same payment. */
@@ -548,7 +566,8 @@ export type Payout = {
 };
 /** `total` counts Statement lines only; `toBook`: payments made in the wallet still to book. */
 export type PaymentsOut = { rows: Payout[]; page: number; size: number; total: number; toBook: number };
-export type BookPayoutBody = Keyed & { accountId: number; memo: string | null };
+/** Exactly one of `accountId` and `supplierId` (with `billIds`, or else the vendor's oldest bills first; 13-12-2026). */
+export type BookPayoutBody = Keyed & { accountId?: number; supplierId?: number; billIds?: number[] | null; memo: string | null };
 
 export const getPaymentsOut = (page = 1) => api.get<PaymentsOut>(`${P}/payments-out`, { query: { page }, demo: () => demo.paymentsOut(page) });
 /** **F key**, only for `state: "to_book"`: a posted Payment Voucher, that account ← the wallet. */

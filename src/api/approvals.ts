@@ -64,9 +64,10 @@ export type InboxItem = {
   /**
    * Decimal text, by kind: refund, discount, phone_order, writeoff the rupees asked; points the points (a whole number,
    * unit "points"); price the batch's margin change a month (Σ (new − old price) × units sold in the last 30 days,
-   * signed); stock the repair's stock value change (signed); campaign its mailable audience (a whole number, unit "people").
+   * signed); stock the repair's stock value change (signed), null for one to investigate (13-12-2026); campaign its
+   * mailable audience (a whole number, unit "people").
    */
-  amount: string;
+  amount: string | null;
   unit: 'rupees' | 'points' | 'people';
   reason: string | null;
   /** null for a stock repair (found by the stock check) */
@@ -84,8 +85,10 @@ export type Inbox = {
   total: number;
   /** every kind's cards, whatever kind= is */
   counts: Record<InboxKind, number>;
-  /** rupees, cards in rupees only (not points or campaigns), whatever kind= is */
+  /** rupees asked for: approvals in rupees only (refunds, discounts, phone orders, write-offs), whatever kind= is (13-12-2026) */
   totalAmount: string;
+  /** each kind of figure on its own: asked = totalAmount; a month's margin change of price batches; stock value change (signed) */
+  amounts: { asked: string; marginChange: string; stockValue: string };
 };
 
 export const INBOX_PAGE = 50;
@@ -142,8 +145,8 @@ export function inboxAmount(it: Pick<InboxItem, 'kind' | 'amount' | 'unit'>): st
   if (it.unit === 'people') return `${count(Math.round(n))} people`;
   if (it.kind === 'discount' || it.kind === 'phone_order') return `${rs(it.amount)} off`;
   if (it.kind === 'price') return `${signed(n, rsShort(Math.abs(n)))}/mo`;
-  // Growtize sends 0 both for no value change and for a proposal only to investigate: do not show a firm Rs 0
-  if (it.kind === 'stock') return n === 0 ? 'value not set' : signed(n, rs(Math.abs(n)));
+  // null: a repair to investigate, nothing to put a figure on yet (Growtize 13-12-2026)
+  if (it.kind === 'stock') return it.amount === null ? 'value not set' : signed(n, rs(Math.abs(n)));
   return rs(it.amount);
 }
 

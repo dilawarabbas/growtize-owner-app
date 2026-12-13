@@ -1,5 +1,6 @@
 import { ApiError } from '../client';
 import type {
+  VendorBill,
   AdvanceLine,
   Beneficiaries,
   BookPayoutBody,
@@ -555,7 +556,33 @@ const sends: SendPayment[] = [];
 const sendKeys = new Map<string, number>();
 const fee = (own: boolean, n: number) => (own ? 0 : n <= 25_000 ? 25 : 50);
 
-export const beneficiaries = (): Beneficiaries => ({ rows: structuredClone(payees), balance: money(WALLET - walletSent), bookTo: structuredClone(bookTo) });
+/** The vendors whose bills a payment can pay, and their open bills, oldest first (Growtize 13-12-2026). */
+const vendors: IdName[] = [
+  { id: 14, name: 'Al-Sajid Pansar' },
+  { id: 15, name: 'Packwell Bottles' },
+  { id: 16, name: 'Rafiq Printers' },
+];
+const bills: VendorBill[] = [
+  { id: 401, code: 'BILL-2611', supplier: 'Al-Sajid Pansar', billDate: '2026-11-18', supplierRef: 'INV 8812', total: '64000.00', paid: '40000.00', left: '24000.00' },
+  { id: 402, code: 'BILL-2640', supplier: 'Al-Sajid Pansar', billDate: '2026-12-02', supplierRef: 'INV 8907', total: '38500.00', paid: '0.00', left: '38500.00' },
+  { id: 403, code: 'BILL-2652', supplier: 'Al-Sajid Pansar', billDate: '2026-12-09', supplierRef: null, total: '12750.00', paid: '0.00', left: '12750.00' },
+  { id: 411, code: 'BILL-2633', supplier: 'Packwell Bottles', billDate: '2026-11-29', supplierRef: 'PW-5520', total: '18250.00', paid: '0.00', left: '18250.00' },
+];
+export const vendorBills = (supplierId: number): VendorBill[] => {
+  const v = vendors.find((x) => x.id === supplierId) ?? refuse('No such vendor.', 'LINE_NOT_FOUND', 404);
+  return structuredClone(bills.filter((b) => b.supplier === v.name && Number(b.left) > 0));
+};
+/** As Growtize's checks: an account or a vendor, never both; bills only with their vendor, 1–60 of that vendor's. */
+function payTo(b: { accountId?: number | null; supplierId?: number | null; billIds?: number[] | null }, needOne: boolean): string | null {
+  const both = !!b.accountId && !!b.supplierId;
+  if (both || (b.billIds && !b.supplierId) || (needOne && !b.accountId && !b.supplierId)) refuse('Give the vendor or the account it goes to, not both; bills go with their vendor.', 'INVALID_INPUT', 422);
+  if (!b.supplierId) return null;
+  const v = vendors.find((x) => x.id === b.supplierId) ?? refuse('That vendor is not in use.');
+  if (b.billIds && (b.billIds.length > 60 || b.billIds.some((id) => !bills.some((x) => x.id === id && x.supplier === v.name)))) refuse('Pick that vendor\'s own open bills (60 at most).');
+  return `${v.name} (bills)`;
+}
+
+export const beneficiaries = (): Beneficiaries => ({ rows: structuredClone(payees), balance: money(WALLET - walletSent), bookTo: structuredClone(bookTo), vendors: structuredClone(vendors) });
 
 export function sendFee(beneficiaryId: number, amount: string): SendFee {
   const p = payees.find((x) => x.id === Number(beneficiaryId));
@@ -615,8 +642,9 @@ export function sendMoney(b: SendBody): SendPayment {
   const p = payees.find((x) => x.id === b.beneficiaryId) ?? refuse('That is not one of the wallet\'s beneficiaries.');
   if (!p.payable) refuse(p.why ?? 'This payee cannot be paid yet.');
   const n = needAmount(b.amount);
-  if (!p.own && !b.accountId) refuse('Pick the account this payment is booked to.');
-  const account = p.own ? null : (bookTo.find((a) => a.id === b.accountId) ?? refuse('That account is not in use.'));
+  const vendor = p.own ? null : payTo(b, false);
+  if (!p.own && !b.accountId && !vendor) refuse('Pick the account this payment is booked to.');
+  const account = p.own || vendor ? null : (bookTo.find((a) => a.id === b.accountId) ?? refuse('That account is not in use.'));
   const f = fee(p.own, n);
   if (n + f > WALLET - walletSent) refuse(`The wallet has only Rs ${(WALLET - walletSent).toLocaleString('en-US')}.`);
   const pay: SendPayment = {
@@ -630,7 +658,7 @@ export function sendMoney(b: SendBody): SendPayment {
     amount: money(n),
     fee: money(f),
     accountId: account?.id ?? null,
-    accountName: account?.name ?? null,
+    accountName: vendor ?? account?.name ?? null,
     memo: b.memo,
     walletReference: null,
     walletStatus: null,
@@ -697,10 +725,11 @@ export function bookPayout(txnId: number, b: BookPayoutBody): { voucherId: numbe
   const r = statement.find((x) => x.txnId === txnId) ?? refuse('That is not a payment out of the wallet.', 'LINE_NOT_FOUND', 404);
   if (r.state === 'booked') refuse(`Booked already: V-${r.voucherId}.`);
   if (r.state !== 'to_book') refuse('Only a payment made in the wallet itself is booked here.');
-  const a = [...bookTo, ...payFrom()].find((x) => x.id === b.accountId) ?? refuse('That account is not in use.');
+  const vendor = payTo(b, true);
+  const name = vendor ?? ([...bookTo, ...payFrom()].find((x) => x.id === b.accountId) ?? refuse('That account is not in use.')).name;
   r.state = 'booked';
   r.voucherId = nextId++;
-  r.bookedTo = a.name;
+  r.bookedTo = name;
   bookKeys.set(b.key, r.voucherId);
   return { voucherId: r.voucherId };
 }

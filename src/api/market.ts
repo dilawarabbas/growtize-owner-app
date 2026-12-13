@@ -50,8 +50,11 @@ export type CompetitorRow = {
   targetMarkup: number | null;
   offers: CompetitorOffer[];
   basis: 'confirmed' | 'suggested';
-  /** the full cost in parts: the default supplier's price, packing, and the rest (wastage, cleaning, shipment, overhead) */
+  /** the full cost in parts: the default supplier's price, packing, and the rest (wastage, cleaning, shipment, overhead, labour) */
   costs: { purchase: string | null; packing: string; other: string } | null;
+  /** marketing's share of our price (Settings › Costing), and what a sale leaves: price − full cost − marketing (13-12-2026) */
+  marketing: string | null;
+  profit: string | null;
   advice: {
     position: PricePosition;
     belowOurCost: boolean;
@@ -59,6 +62,8 @@ export type CompetitorRow = {
     lowest: string | null;
     median: string | null;
     floor: string | null;
+    /** the lowest price nightly pricing keeps (full cost + minimum profit, after marketing); suggested and beatCheapest are never below it */
+    nightlyFloor: string | null;
     suggested: string | null;
     beatCheapest: string | null;
   };
@@ -68,12 +73,17 @@ export type CompetitorRow = {
 export const suggestedBelowFloor = (a: { suggested: string | null; floor: string | null }) =>
   a.suggested !== null && a.floor !== null && toNumber(a.suggested) < toNumber(a.floor);
 
-/** What one sale at our price makes over the full cost: rupees, and as a share of our price (negative is a loss). */
-export function profitAtPrice(price: string, fullCost: string | null): { cost: number; amount: number; pct: number } | null {
-  const p = toNumber(price);
-  if (fullCost === null || p <= 0) return null;
-  const cost = toNumber(fullCost);
-  return { cost, amount: p - cost, pct: ((p - cost) / p) * 100 };
+/**
+ * What one sale at our price leaves: Growtize's profit (price − full cost − marketing) when it sends one, else the price
+ * over the full cost; rupees, and as a share of our price (negative is a loss). `marketing` null: not taken off.
+ */
+export function profitOf(r: Pick<CompetitorRow, 'price' | 'fullCost' | 'marketing' | 'profit'>): { cost: number; marketing: number | null; amount: number; pct: number } | null {
+  const p = toNumber(r.price);
+  if (r.fullCost === null || p <= 0) return null;
+  const cost = toNumber(r.fullCost);
+  const after = r.profit !== null && r.marketing !== null;
+  const amount = after ? toNumber(r.profit) : p - cost;
+  return { cost, marketing: after ? toNumber(r.marketing) : null, amount, pct: (amount / p) * 100 };
 }
 
 const packDistance = (a: Pack | null, b: Pack | null) => (!a || !b ? 1e15 : Math.abs(Math.log(Number(a.qty) / Number(b.qty))));

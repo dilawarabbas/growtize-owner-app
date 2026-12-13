@@ -144,3 +144,14 @@ describe('I paid something sample (demo mode only)', () => {
     expect(demo.waitingPayments().rows.map((r) => r.entryId)).toEqual([4128, 4131]);
   });
 });
+
+describe('demo: paying a vendor’s bills (Growtize 13-12-2026)', () => {
+  it('lists a vendor’s open bills, oldest first', () => {
+    expect(demo.vendorBills(14).map((b) => b.code)).toEqual(['BILL-2611', 'BILL-2640', 'BILL-2652']);
+  });
+  it('refuses an account and a vendor together, or bills without their vendor', () => {
+    expect(() => demo.bookPayout(90029, { accountId: 25, supplierId: 14, memo: null, key: 'vb-1' })).toThrow(/not both/);
+    expect(() => demo.bookPayout(90029, { billIds: [401], memo: null, key: 'vb-2' })).toThrow(/not both/);
+    expect(() => demo.bookPayout(90029, { supplierId: 14, billIds: [411], memo: null, key: 'vb-3' })).toThrow(/own open bills/);
+  });
+});

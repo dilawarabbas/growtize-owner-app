@@ -228,3 +228,30 @@ describe('payTarget: which account a payment goes to (meters, growtize-node 545)
     expect(post.mock.calls.at(-1)![1]).toMatchObject({ refId: 4, accountId: 51 });
   });
 });
+
+describe('Paying a vendor’s bills from the wallet (§8.10, 13-12-2026)', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('reads a vendor’s open bills', async () => {
+    await m.getVendorBills(14);
+    expect(get.mock.calls[0]![0]).toBe('/owner/money/send/vendors/14/bills');
+  });
+
+  it('says what a payment pays: an account, or a vendor with the bills ticked (none: their oldest first)', () => {
+    expect(m.payForTarget({ kind: 'account', accountId: 25 })).toEqual({ accountId: 25 });
+    expect(m.payForTarget({ kind: 'vendor', supplierId: 14, billIds: [] })).toEqual({ supplierId: 14 });
+    expect(m.payForTarget({ kind: 'vendor', supplierId: 14, billIds: [301, 302] })).toEqual({ supplierId: 14, billIds: [301, 302] });
+  });
+
+  it('is not ready until the account or vendor is picked', () => {
+    expect(m.payForTarget({ kind: 'account', accountId: null })).toBeNull();
+    expect(m.payForTarget({ kind: 'vendor', supplierId: null, billIds: [] })).toBeNull();
+  });
+
+  it('sends the vendor and bills, never with an account', async () => {
+    await m.sendMoney({ beneficiaryId: 3, amount: '5000.00', accountId: null, supplierId: 14, billIds: [301], memo: '', pin: '482915', key: K });
+    expect(post.mock.calls.at(-1)![1]).toMatchObject({ accountId: null, supplierId: 14, billIds: [301] });
+    await m.bookPayout(90037, { supplierId: 14, memo: null, key: K });
+    expect(post.mock.calls.at(-1)![1]).toEqual({ supplierId: 14, memo: null, key: K });
+  });
+});

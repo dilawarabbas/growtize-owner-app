@@ -45,7 +45,10 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
   const s = d.sales;
   const up = toNumber(s.today.sales) >= toNumber(s.sameWeekdayLastWeek.sales);
   const target = toNumber(s.month.target);
-  const behind = toNumber(s.month.paceTarget) - toNumber(s.month.sales);
+  // like with like: the target against the sales of the stores that have one (Growtize §2, targetSales)
+  const targetSales = toNumber(s.month.targetSales ?? s.month.sales);
+  const someStores = s.month.targetSales !== null && targetSales !== toNumber(s.month.sales);
+  const behind = toNumber(s.month.paceTarget) - targetSales;
   const op = d.operations;
   return (
     <>
@@ -85,7 +88,8 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
           </Row>
           {target ? (
             <>
-              <Bar value={toNumber(s.month.sales) / target} marker={toNumber(s.month.paceTarget) / target} />
+              <Bar value={targetSales / target} marker={toNumber(s.month.paceTarget) / target} />
+              {someStores ? <T v="xs" muted>{`Only the stores with a target count: ${rsShort(targetSales)} of the month’s sales.`}</T> : null}
               <T v="xs" b tone={behind > 0 ? 'warn' : 'ok'}>
                 {behind > 0 ? `${rsShort(behind)} behind today’s end-of-day pace · ${rsShort(s.month.neededPerDay)} needed a day` : 'On pace for the target'}
               </T>
@@ -98,7 +102,7 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
         <Stack gap={2} style={{ flex: 1 }}>
           <T v="eyebrow" color={colors.accentDark}>Waiting for you</T>
           <T v="kpi">{d.approvals.count === 1 ? '1 approval' : `${d.approvals.count} approvals`}</T>
-          <T v="sm" color={colors.fg2}>{`${rs(d.approvals.total)} in total${d.approvals.oldestHours ? ` · oldest ${hours(d.approvals.oldestHours)}` : ''}`}</T>
+          <T v="sm" color={colors.fg2}>{`${rs(d.approvals.total)} asked${d.approvals.oldestHours ? ` · oldest ${hours(d.approvals.oldestHours)}` : ''}`}</T>
         </Stack>
         <Button title="Review" onPress={() => router.push('/(tabs)/approvals')} />
       </Card>
@@ -145,7 +149,7 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
       <Card onPress={() => router.push('/(tabs)/market')} label="Market">
         <CardHead title="Market · competitor prices" link="Market" />
         <Row wrap gap={6}>
-          <Pill tone="bad">{`${d.market.belowCost} below our cost`}</Pill>
+          <Pill tone="bad">{`${d.market.belowCost} priced below our cost`}</Pill>
           <Pill tone="ok">{`${d.market.roomToRaise} room to raise`}</Pill>
           <Pill>{`${d.market.toReview} matches to review`}</Pill>
         </Row>

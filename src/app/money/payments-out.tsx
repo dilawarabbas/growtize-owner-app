@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { bookPayout, getBeneficiaries, getPaymentsOut, MEMO_MAX, type Payout, type PayoutState } from '@/api/money';
-import { date, rs, time } from '@/lib/format';
+import { bookPayout, getBeneficiaries, getPaymentsOut, MEMO_MAX, payForTarget, type PayFor, type Payout, type PayoutState } from '@/api/money';
+import { date, rs, time, toNumber } from '@/lib/format';
 import { Field } from '@/features/couriers/ui';
-import { ChoiceChips, ErrorNote, FootNote, useKey } from '@/features/money/ui';
+import { PayForPicker } from '@/features/money/PayFor';
+import { ErrorNote, FootNote, useKey } from '@/features/money/ui';
 import { AppBar, Button, Card, Empty, ErrorState, List, ListRow, Loading, Pill, Row, Screen, Sheet, Stack } from '@/ui/components';
 import { T } from '@/ui/Text';
 import type { Tone } from '@/ui/theme';
@@ -95,11 +96,12 @@ function PayoutRow({ r, first, onBook }: { r: Payout; first: boolean; onBook: ()
 function BookSheet({ r, onClose }: { r: Payout; onClose: () => void }) {
   const qc = useQueryClient();
   const accounts = useQuery({ queryKey: ['money', 'send', 'beneficiaries'], queryFn: getBeneficiaries });
-  const [account, setAccount] = useState<number | null>(null);
+  const [payFor, setPayFor] = useState<PayFor>({ kind: 'account', accountId: null });
+  const target = payForTarget(payFor);
   const [memo, setMemo] = useState('');
   const { key } = useKey();
   const book = useMutation({
-    mutationFn: () => bookPayout(r.txnId!, { accountId: account!, memo: memo.trim() || null, key }),
+    mutationFn: () => bookPayout(r.txnId!, { ...target!, memo: memo.trim() || null, key }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['money'] });
       void qc.invalidateQueries({ queryKey: ['today'] });
@@ -122,12 +124,11 @@ function BookSheet({ r, onClose }: { r: Payout; onClose: () => void }) {
             </Stack>
             {accounts.isPending ? <Loading /> : null}
             {accounts.isError ? <ErrorState error={accounts.error} onRetry={() => accounts.refetch()} /> : null}
-            {accounts.data ? <ChoiceChips label="What it paid for" items={accounts.data.bookTo.map((a) => ({ key: a.id, label: a.name }))} value={account} onChange={setAccount} /> : null}
-            <T v="xs" muted>Paid a vendor’s bills? Book it in the portal (Money › LogiPay wallet) and pick the vendor, so the bills are marked paid.</T>
+            {accounts.data ? <PayForPicker bookTo={accounts.data.bookTo} vendors={accounts.data.vendors} value={payFor} onChange={setPayFor} accountLabel="What it paid for" amount={toNumber(r.amount)} /> : null}
             <Field label="Note" value={memo} onChangeText={setMemo} placeholder="e.g. Bottles for December" maxLength={MEMO_MAX} />
             <ErrorNote error={book.error} />
-            <Button title="Book with fingerprint" icon="fingerprint" full busy={book.isPending} disabled={account === null} onPress={() => book.mutate()} />
-            <FootNote>Posts a payment voucher on the day the wallet paid it: that account, from the wallet.</FootNote>
+            <Button title="Book with fingerprint" icon="fingerprint" full busy={book.isPending} disabled={target === null} onPress={() => book.mutate()} />
+            <FootNote>{payFor.kind === 'vendor' ? 'Posts a payment voucher on the day the wallet paid it, against the vendor’s bills.' : 'Posts a payment voucher on the day the wallet paid it: that account, from the wallet.'}</FootNote>
           </>
         )}
       </ScrollView>

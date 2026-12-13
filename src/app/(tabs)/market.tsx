@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { FLAG_LABEL, getMarket, getSites, profitAtPrice, sizeName, suggestedBelowFloor, type CompetitorFlag, type CompetitorSites, type MarketRow } from '@/api/market';
+import { FLAG_LABEL, getMarket, getSites, profitOf, sizeName, suggestedBelowFloor, type CompetitorFlag, type CompetitorSites, type MarketRow } from '@/api/market';
 import { useStore } from '@/lib/stores';
 import { count, date, pct, rs, rsShort, time, toNumber } from '@/lib/format';
 import { AppBar, Button, Empty, ErrorState, Grid, List, Loading, Pill, Row, Screen, Stack } from '@/ui/components';
@@ -185,12 +185,12 @@ export default function MarketScreen() {
   );
 }
 
-type Gain = ReturnType<typeof profitAtPrice>;
+type Gain = ReturnType<typeof profitOf>;
 
-/** "loss Rs 250 a sale (−9.1%)" / "profit Rs 200 a sale (20.0%)": the percent is of our price. */
+/** "loss Rs 250 a sale (−9.1%)" / "profit Rs 200 a sale after marketing (20.0%)": the percent is of our price. */
 function gainText(g: NonNullable<Gain>): string {
   const word = g.amount < 0 ? 'loss' : 'profit';
-  return `${word} ${rs(Math.abs(g.amount))} a sale (${g.pct < 0 ? '−' : ''}${pct(Math.abs(g.pct))})`;
+  return `${word} ${rs(Math.abs(g.amount))} a sale${g.marketing === null ? '' : ' after marketing'} (${g.pct < 0 ? '−' : ''}${pct(Math.abs(g.pct))})`;
 }
 
 const gainWords = (g: Gain) => (g ? `Our cost ${rs(g.cost)}, ${gainText(g)} of our price` : 'Our cost not set yet');
@@ -205,7 +205,7 @@ function MarketItemRow({ r, first, on, onToggle, filter }: { r: MarketRow; first
   const name = sizeName(r);
   const p = pill(r, filter);
   const canTick = !!r.advice.suggested;
-  const gain = profitAtPrice(r.price, r.fullCost);
+  const gain = profitOf(r);
   const under = marketUnder(r);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'flex-start', borderTopWidth: first ? 0 : 1, borderTopColor: colors.sunk }}>
