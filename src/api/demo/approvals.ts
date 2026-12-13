@@ -1,5 +1,5 @@
 import { ApiError } from '../client';
-import type { ApprovalDecision, ApprovalList, ApprovalRow, ApprovalStatus, Inbox, InboxItem, InboxKind, PriceBatch, RepairRow, RepairState } from '../approvals';
+import type { ApprovalDecision, ApprovalList, ApprovalRow, ApprovalStatus, DecideAnswer, Inbox, InboxItem, InboxKind, PriceBatch, RepairRow, RepairState } from '../approvals';
 
 /** Sample data from the design canvas (Approvals, ApprovalDetail, PriceBatch, StockRepair, ApprovalHistory). Not real figures. */
 
@@ -18,6 +18,7 @@ function inboxRows(): InboxItem[] {
     { source: 'approval', id: 104, version: 1, kind: 'phone_order', store: 'Aansa', storeId: 3, title: 'Phone order #AA-3391 with Rs 650 off', amount: '650.00', unit: 'rupees', reason: 'Matched to the offer on the website.', askedBy: 'Phone orders', askedAt: minsAgo(25), needsFingerprint: true, link: order(90460) },
     { source: 'price_batch', id: 31, version: 2, kind: 'price', store: 'Pansari', storeId: 1, title: '14 sizes · avg +6.2%', amount: '38000.00', unit: 'rupees', reason: 'From Market suggestions; 2 sizes go above the market median.', askedBy: 'Catalog', askedAt: minsAgo(120), needsFingerprint: true, link: { screen: 'price_batch', id: 31 } },
     { source: 'stock_repair', id: 12, version: 1, kind: 'stock', store: null, storeId: null, title: 'Stored stock differs from the old log: Kalonji Oil 100 ml', amount: '-6820.00', unit: 'rupees', reason: null, askedBy: null, askedAt: minsAgo(120), needsFingerprint: true, link: { screen: 'stock_repair', id: 12 } },
+    { source: 'campaign', id: 7, version: 3, kind: 'campaign', store: 'Aansa', storeId: 3, title: 'Winter honey offer', amount: '1240', unit: 'people', reason: `Goes on ${new Date(Date.now() + 26 * 3_600_000).toISOString()}`, askedBy: 'Marketing', askedAt: minsAgo(90), needsFingerprint: true, link: { screen: 'campaign', id: 7 } },
     { source: 'approval', id: 105, version: 1, kind: 'points', store: 'Pansari', storeId: 1, title: '750 points for Customer 20931', amount: '750', unit: 'points', reason: 'Goodwill for a delayed order.', askedBy: 'Loyalty desk', askedAt: minsAgo(40), needsFingerprint: true, link: { screen: 'customer', id: 20931 } },
   ];
 }
@@ -27,7 +28,7 @@ export function demoInbox(kind: InboxKind | undefined, offset: number): Inbox {
   const waiting = inboxRows()
     .filter((r) => !decided.has(key(r.source, r.id)))
     .sort((a, b) => a.askedAt.localeCompare(b.askedAt));
-  const counts: Inbox['counts'] = { refund: 0, discount: 0, phone_order: 0, points: 0, writeoff: 0, price: 0, stock: 0 };
+  const counts: Inbox['counts'] = { refund: 0, discount: 0, phone_order: 0, points: 0, writeoff: 0, price: 0, stock: 0, campaign: 0 };
   for (const r of waiting) counts[r.kind] += 1;
   const totalAmount = waiting.filter((r) => r.unit === 'rupees').reduce((a, r) => a + Number(r.amount), 0).toFixed(2);
   const rows = waiting.filter((r) => !kind || r.kind === kind);
@@ -241,4 +242,18 @@ export function demoRepairApprove(id: number, _version: number) {
 export function demoRepairReject(id: number, _version: number, note: string | null): { ok: true } {
   decided.set(key('stock_repair', id), { status: 'rejected', note, at: new Date().toISOString() });
   return { ok: true };
+}
+
+/** POST /owner/inbox/decide: each card on its own; a card already decided here fails with a plain reason. */
+export function demoDecide(decision: 'approve' | 'reject', items: Pick<InboxItem, 'source' | 'id' | 'version'>[]): DecideAnswer {
+  const out: DecideAnswer = { done: [], failed: [] };
+  for (const it of items) {
+    const k = key(it.source, it.id);
+    if (decided.has(k)) out.failed.push({ source: it.source, id: it.id, reason: 'Someone already decided it.' });
+    else {
+      decided.set(k, { status: decision === 'approve' ? 'approved' : 'rejected', note: null, at: new Date().toISOString() });
+      out.done.push({ source: it.source, id: it.id });
+    }
+  }
+  return out;
 }

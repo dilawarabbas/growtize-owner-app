@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { TextInput, View } from 'react-native';
-import { reasonNote, rejectReasons, type ApprovalRow, type InboxKind } from '@/api/approvals';
+import { NOTE_MAX, noteProblem, reasonNote, rejectReasons, type ApprovalRow, type InboxKind } from '@/api/approvals';
 import { Button, Chip, Row, Sheet, Stack } from '@/ui/components';
 import { Icon } from '@/ui/Icon';
 import { T } from '@/ui/Text';
@@ -14,7 +14,7 @@ export const STATUS_TONE: Record<ApprovalRow['status'], Tone> = { pending: 'warn
 
 /**
  * Reject with a reason (RejectSheet in the design): reason chips fill in the note; the note is required for approval
- * requests (at most 400 characters), optional for a stock repair, and not asked for a price batch (discard takes none).
+ * requests (3–300 characters, as Growtize checks), optional for a stock repair, and not asked for a price batch (discard takes none).
  */
 export function RejectSheet({ visible, onClose, title, sub, kind, note, busy, error, onReject, confirmLabel = 'Reject' }: {
   visible: boolean;
@@ -40,7 +40,7 @@ export function RejectSheet({ visible, onClose, title, sub, kind, note, busy, er
     }
   }
   const trimmed = text.trim();
-  const can = note !== 'required' || trimmed.length > 0;
+  const problem = note === 'none' ? null : noteProblem(text, note);
   return (
     <Sheet visible={visible} onClose={busy ? () => undefined : onClose} label={title}>
       <Stack gap={4}>
@@ -57,7 +57,7 @@ export function RejectSheet({ visible, onClose, title, sub, kind, note, busy, er
                 on={picked === label}
                 onPress={() => {
                   setPicked(label);
-                  setText(reasonNote(label).slice(0, 400));
+                  setText(reasonNote(label).slice(0, NOTE_MAX));
                 }}
               />
             ))}
@@ -66,8 +66,8 @@ export function RejectSheet({ visible, onClose, title, sub, kind, note, busy, er
             <T v="sm" b nativeID="reject-note-label">{note === 'required' ? 'Note (required)' : 'Note (optional)'}</T>
             <TextInput
               value={text}
-              onChangeText={(s) => setText(s.slice(0, 400))}
-              maxLength={400}
+              onChangeText={(s) => setText(s.slice(0, NOTE_MAX))}
+              maxLength={NOTE_MAX}
               multiline
               accessibilityLabel={note === 'required' ? 'Note, required' : 'Note, optional'}
               accessibilityLabelledBy="reject-note-label"
@@ -75,14 +75,14 @@ export function RejectSheet({ visible, onClose, title, sub, kind, note, busy, er
               placeholderTextColor={colors.faint}
               style={{ minHeight: 88, maxHeight: 160, borderWidth: 1, borderColor: colors.line2, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 12, fontFamily: fonts.regular, fontSize: 15, color: colors.fg, textAlignVertical: 'top', backgroundColor: colors.surface }}
             />
-            <T v="xs" muted num>{`${text.length} / 400`}</T>
+            <T v="xs" muted num>{`${text.length} / ${NOTE_MAX}`}</T>
           </Stack>
         </>
       ) : null}
-      {error ? <T v="sm" tone="bad" accessibilityRole="alert">{error}</T> : null}
+      {error ? <T v="sm" tone="bad" accessibilityRole="alert">{error}</T> : trimmed && problem ? <T v="sm" muted>{problem}</T> : null}
       <Row gap={8}>
         <Button title="Cancel" kind="secondary" flex={1} disabled={busy} onPress={onClose} />
-        <Button title={confirmLabel} kind="dangerFill" flex={1} busy={busy} disabled={!can} onPress={() => onReject(trimmed)} />
+        <Button title={confirmLabel} kind="dangerFill" flex={1} busy={busy} disabled={problem !== null} onPress={() => onReject(trimmed)} />
       </Row>
     </Sheet>
   );

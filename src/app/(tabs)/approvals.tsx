@@ -6,15 +6,13 @@ import {
   INBOX_KINDS,
   INBOX_LABEL,
   INBOX_TONE,
-  approveRequest,
+  decideCard,
   decisionProblem,
-  discardPriceBatch,
   getInbox,
   inboxAmount,
   inboxOrderId,
+  inboxReason,
   invalidateAfterDecision,
-  rejectRequest,
-  rejectStockRepair,
   reviewRoute,
   type ApprovalStatus,
   type Inbox,
@@ -38,6 +36,7 @@ const FILTERS: { key: InboxFilter; label: string; always: boolean }[] = [
   { key: 'price', label: 'Prices', always: true },
   { key: 'stock', label: 'Stock', always: true },
   { key: 'points', label: 'Points', always: true },
+  { key: 'campaign', label: 'Campaigns', always: false },
 ];
 
 type Decided = { item: InboxItem; index: number; status: ApprovalStatus; message: string };
@@ -61,13 +60,22 @@ function meta(it: InboxItem): string {
       return `Made by ${it.askedBy} · preview, apply and undo in the portal`;
     case 'stock':
       return `Proposed by ${it.askedBy} with its evidence`;
+    case 'campaign':
+      return `Made by ${it.askedBy} · approving schedules it, rejecting cancels it`;
   }
+}
+
+/** "Approve refund of Rs 1,180?", "Send Winter honey offer to 1,240 people?" */
+function approveTitle(it: InboxItem): string {
+  if (it.kind === 'campaign') return `Send “${it.title}” to ${inboxAmount(it)}?`;
+  return `Approve ${INBOX_LABEL[it.kind].toLowerCase()} of ${inboxAmount(it).replace(/ off$/, '').replace(' pts', ' points')}?`;
 }
 
 /** "Reject refund of Rs 1,180?", "Reject 750 points?", "Discard this price batch?" */
 function rejectTitle(it: InboxItem): string {
   if (it.source === 'price_batch') return 'Discard this price batch?';
   if (it.source === 'stock_repair') return 'Reject this stock fix?';
+  if (it.source === 'campaign') return 'Cancel this campaign?';
   if (it.kind === 'points') return `Reject ${inboxAmount(it).replace(' pts', ' points')}?`;
   return `Reject ${INBOX_LABEL[it.kind].toLowerCase()} of ${inboxAmount(it).replace(/ off$/, '')}?`;
 }
@@ -75,6 +83,7 @@ function rejectTitle(it: InboxItem): string {
 function rejectSub(it: InboxItem): string {
   if (it.source === 'price_batch') return `No price changes. ${it.askedBy ?? 'Whoever made it'} can make a new batch.`;
   if (it.source === 'stock_repair') return `${it.title}. Stock stays as it is. It is not proposed again unless what is found changes.`;
+  if (it.source === 'campaign') return `${it.title} is not sent. ${it.askedBy ?? 'Marketing'} can make it again.`;
   return `Nothing is done. ${it.askedBy ?? 'The person who asked'} sees your note.`;
 }
 
@@ -136,11 +145,11 @@ export default function ApprovalsScreen() {
   };
 
   const approve = useMutation({
-    mutationFn: (it: InboxItem) => approveRequest(it.id, it.version),
+    mutationFn: (it: InboxItem) => decideCard(it, 'approve'),
     onMutate: () => setProblem(null),
     onSuccess: (d, it) => {
       setConfirm(null);
-      remember(it, d.status, d.message);
+      remember(it, d?.status ?? 'approved', d?.message ?? '');
       invalidateAfterDecision(qc);
     },
     onError: (e) => {
@@ -150,11 +159,7 @@ export default function ApprovalsScreen() {
   });
 
   const reject = useMutation({
-    mutationFn: async ({ it, note }: { it: InboxItem; note: string }) => {
-      if (it.source === 'price_batch') await discardPriceBatch(it.id, it.version);
-      else if (it.source === 'stock_repair') await rejectStockRepair(it.id, it.version, note || null);
-      else await rejectRequest(it.id, it.version, note);
-    },
+    mutationFn: ({ it, note }: { it: InboxItem; note: string }) => decideCard(it, 'reject', note),
     onMutate: () => {
       setProblem(null);
       setRejectError(null);
@@ -237,7 +242,7 @@ export default function ApprovalsScreen() {
 
         {q.isSuccess ? (
           <T v="xs" muted style={{ marginTop: 4, marginHorizontal: 2 }}>
-            Approving runs the action as the person who asked. If the order changed since they asked, the request expires instead. Approving and rejecting ask for your fingerprint.
+            Approving runs the action as the person who asked. If the order changed since they asked, the request expires instead. Approving asks for your fingerprint, and so does rejecting a request.
           </T>
         ) : null}
       </Stack>
@@ -246,11 +251,17 @@ export default function ApprovalsScreen() {
         {confirm ? (
           <>
             <Stack gap={4}>
-              <T v="h2" style={{ fontSize: 20, lineHeight: 26 }}>{`Approve ${INBOX_LABEL[confirm.kind].toLowerCase()} of ${inboxAmount(confirm).replace(/ off$/, '').replace(' pts', ' points')}?`}</T>
+              <T v="h2" style={{ fontSize: 20, lineHeight: 26 }}>{approveTitle(confirm)}</T>
               <T v="sm" muted>{[confirm.title, confirm.store, confirm.askedBy ? `asked by ${confirm.askedBy}` : null].filter(Boolean).join(' · ')}</T>
             </Stack>
-            {confirm.reason ? <T v="sm" color={colors.fg2}>{`“${confirm.reason}”`}</T> : null}
-            <T v="xs" muted>{`It runs as they asked, straight away${confirm.needsFingerprint ? ', after your fingerprint' : ''}. It cannot be undone from the phone.`}</T>
+            {confirm.kind === 'campaign' ? (
+              <T v="xs" muted>{`${inboxReason(confirm) ?? 'It goes at the next send slot'}${confirm.needsFingerprint ? ', after your fingerprint' : ''}. To stop it after that, use the portal.`}</T>
+            ) : (
+              <>
+                {confirm.reason ? <T v="sm" color={colors.fg2}>{`“${confirm.reason}”`}</T> : null}
+                <T v="xs" muted>{`It runs as they asked, straight away${confirm.needsFingerprint ? ', after your fingerprint' : ''}. It cannot be undone from the phone.`}</T>
+              </>
+            )}
             <Row gap={8}>
               <Button title="Cancel" kind="secondary" flex={1} disabled={approve.isPending} onPress={() => setConfirm(null)} />
               <Button title="Approve" flex={1} busy={approve.isPending} onPress={() => approve.mutate(confirm)} />
@@ -266,8 +277,8 @@ export default function ApprovalsScreen() {
           title={rejectTitle(rejectFor)}
           sub={rejectSub(rejectFor)}
           kind={rejectFor.kind}
-          note={rejectFor.source === 'price_batch' ? 'none' : rejectFor.source === 'stock_repair' ? 'optional' : 'required'}
-          confirmLabel={rejectFor.source === 'price_batch' ? 'Discard' : 'Reject'}
+          note={rejectFor.source === 'price_batch' || rejectFor.source === 'campaign' ? 'none' : rejectFor.source === 'stock_repair' ? 'optional' : 'required'}
+          confirmLabel={rejectFor.source === 'price_batch' ? 'Discard' : rejectFor.source === 'campaign' ? 'Cancel it' : 'Reject'}
           busy={reject.isPending}
           error={rejectError}
           onReject={(note) => reject.mutate({ it: rejectFor, note })}
@@ -303,7 +314,7 @@ function InboxCard({ it, done, busy, onApprove, onReject }: { it: InboxItem; don
         <T v="body" b style={{ flex: 1, fontSize: 15 }}>{it.title}</T>
         <T v="body" num style={{ fontFamily: fonts.display, fontSize: 17, lineHeight: 22 }}>{inboxAmount(it)}</T>
       </Row>
-      {it.reason ? <T v="sm" color={colors.fg2}>{it.reason}</T> : null}
+      {it.reason ? <T v="sm" color={colors.fg2}>{inboxReason(it)}</T> : null}
       {meta(it) ? <T v="xs" muted>{meta(it)}</T> : null}
       {orderId !== null && !done ? (
         <Pressable

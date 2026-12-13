@@ -1,5 +1,5 @@
 import { ApiError, api } from './client';
-import { ACTION_SHORT, actionKind, getApproval, getStockRepair, inboxAmount, rejectStockRepair, reviewRoute, type InboxItem } from './approvals';
+import { ACTION_SHORT, INBOX_KINDS, INBOX_LABEL, actionKind, decideCard, decisionProblem, getApproval, getStockRepair, inboxAmount, inboxReason, inboxWaiting, noteProblem, rejectReasons, rejectStockRepair, reviewRoute, type InboxItem } from './approvals';
 
 jest.mock('@/config', () => ({ API_BASE: 'https://portal.growtize.com/api/v2', DEMO: false }));
 jest.mock('./client', () => {
@@ -55,5 +55,62 @@ describe('approval kinds', () => {
     expect(actionKind('order_discount')).toBe('discount');
     expect(actionKind('courier_writeoff')).toBe('writeoff');
     expect(ACTION_SHORT.exchange_waiver).toBe('Exchange waiver');
+  });
+});
+
+describe('campaigns in the inbox (contract §9.2, growtize-node #238)', () => {
+  beforeEach(() => jest.clearAllMocks());
+  const campaign = { source: 'campaign', id: 7, version: 3, kind: 'campaign', storeId: 2, store: 'Aansa', title: 'Winter honey', amount: '1240', unit: 'people', reason: 'Goes on 2026-12-14T04:00:00.000Z', askedBy: 'ayesha', askedAt: '2026-12-13T05:00:00.000Z', needsFingerprint: true, link: { screen: 'campaign', id: 7 } } as InboxItem;
+
+  it('has a label, reject reasons and a count for a campaign', () => {
+    expect(INBOX_KINDS).toContain('campaign');
+    expect(INBOX_LABEL.campaign).toBe('Campaign');
+    expect(rejectReasons('campaign').length).toBeGreaterThan(0);
+    expect(inboxWaiting({ counts: { refund: 1, discount: 0, phone_order: 0, points: 0, writeoff: 0, price: 0, stock: 0, campaign: 2 } })).toBe(3);
+  });
+
+  it('shows the audience as people, not rupees', () => {
+    expect(inboxAmount(campaign)).toBe('1,240 people');
+  });
+
+  it('shows when it goes in Pakistan time, not raw UTC', () => {
+    expect(inboxReason(campaign)).toBe('Goes on 14-12-2026 09:00');
+    expect(inboxReason({ ...campaign, reason: 'Goes at the next send slot' })).toBe('Goes at the next send slot');
+  });
+
+  it('approves and rejects a campaign through POST /owner/inbox/decide, never the approvals route', async () => {
+    post.mockResolvedValueOnce({ done: [{ source: 'campaign', id: 7 }], failed: [] });
+    await decideCard(campaign, 'approve');
+    post.mockResolvedValueOnce({ done: [{ source: 'campaign', id: 7 }], failed: [] });
+    await decideCard(campaign, 'reject', '');
+    expect(post.mock.calls.map((c) => c.slice(0, 2))).toEqual([
+      ['/owner/inbox/decide', { decision: 'approve', items: [{ source: 'campaign', id: 7, version: 3 }] }],
+      ['/owner/inbox/decide', { decision: 'reject', items: [{ source: 'campaign', id: 7, version: 3 }] }],
+    ]);
+  });
+
+  it('turns a card that failed into an error with Growtize’s reason', async () => {
+    post.mockResolvedValueOnce({ done: [], failed: [{ source: 'campaign', id: 7, reason: 'It was already cancelled.' }] });
+    await expect(decideCard(campaign, 'approve')).rejects.toMatchObject({ code: 'ACTION_NOT_ALLOWED', message: 'It was already cancelled.' });
+  });
+
+  it('decides the other cards on their own routes, as before', async () => {
+    await decideCard({ ...campaign, source: 'approval', kind: 'refund', unit: 'rupees', id: 101, version: 1 }, 'approve');
+    await decideCard({ ...campaign, source: 'stock_repair', kind: 'stock', unit: 'rupees', id: 12, version: 2 }, 'reject', '');
+    expect(post.mock.calls.map((c) => c[0])).toEqual(['/approvals/101/approve', '/stock-repair/12/reject']);
+  });
+});
+
+describe('reject notes (domain approvals.ts: 3–300 characters)', () => {
+  it('needs 3 to 300 characters for a request, at most 300 when optional', () => {
+    expect(noteProblem('ok', 'required')).toMatch(/3/);
+    expect(noteProblem('Too much off.', 'required')).toBeNull();
+    expect(noteProblem('x'.repeat(301), 'required')).toMatch(/300/);
+    expect(noteProblem('', 'optional')).toBeNull();
+    expect(noteProblem('x'.repeat(301), 'optional')).toMatch(/300/);
+  });
+
+  it('keeps the sheet open when Growtize refuses the note itself', () => {
+    expect(decisionProblem(new ApiError(422, 'TEXT_TOO_LONG', 'The note is 320 characters; the most is 300.')).reload).toBe(false);
   });
 });
