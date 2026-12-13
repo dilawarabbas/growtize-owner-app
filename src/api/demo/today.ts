@@ -13,7 +13,7 @@ const all: Today = {
     })),
     month: { sales: '9840000.00', orders: 5412, target: '10500000.00', paceTarget: '10150000.00', neededPerDay: '660000.00' },
   },
-  approvals: { count: 7, total: '18450.00', oldestHours: 3 },
+  approvals: { count: 8, total: '36260.00', oldestHours: 3 },
   operations: { toVerify: 42, toPack: 63, toBook: 18, oldestHours: { toVerify: 2.1, toPack: 5.4, toBook: 1.2 }, onHold: 9, notResponding: 14, stuckOverADay: 5 },
   couriers: { deliveredPct: 86.2, returnedPct: 9.1, silent: 37, codOwed: '1260000.00', codOver15Days: '180000.00' },
   courierPayments: {
