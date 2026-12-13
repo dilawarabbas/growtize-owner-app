@@ -83,3 +83,11 @@ Severity: **A** = wrong number, wrong action or crash · **B** = misleading labe
 ## 3. Checked and correct
 
 Money format (decimal rupee text), Pakistan days, every report's percentages (0–100), sales and month sales, operations queues, COD owed after part payments, courier payment overdue rule and Mark received, alerts and notification settings, targets, devices, dues buckets, advances, owner loans, expenses, money issues, close the month, Payments to OK, send money and PIN, price batch and stock repair routes and fingerprints. Full lists in the session audit notes.
+
+## 4. Status in 1.0.5 (branch fix/numbers-audit)
+
+Fixed, with tests where there is logic: AP1–AP5, AP7, AP8 and the AP9 footnote; TD1, TD2, TD3, TD4 and the TD5 labels; NU1, NU2, NU4; CO1, CO2, CO3, CO4; MK1, MK2 and the MK4/MK5 wording; MO1, MO2, MO3 (help text: the account itself is still offered, see server item 5), MO5. Demo data now follows the same rules (campaign card counted on Today, market floor = full cost, cash forecast has money coming in).
+
+Not done yet: AP6 (campaign detail view, optional), TD5 failed deliveries and e-mails on the Brief, TD6, NU3, NU5, NU6, NU7, CO5, CO6, MK3, MO4 (meters: needs `refId`), MO6, the rest of AP9. None of these shows a wrong amount; they are wording, colour or a missing line.
+
+Checked on a Pixel 8 in demo mode (nothing sent to live Growtize): Today, Approvals (campaign card and its approve sheet, approved in demo), Money › Cash position, I paid something › Product purchases, Market, Numbers › Sales Today and Numbers › Cash.
