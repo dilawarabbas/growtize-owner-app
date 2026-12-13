@@ -4,6 +4,7 @@ import { colors } from './theme';
 /** Stroke icons drawn for the design (24×24, 2px). Decorative unless a label is given to the parent control. */
 const shapes = {
   home: <Path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />,
+  box: <Path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9" />,
   approvals: (
     <>
       <Rect x={3} y={3} width={18} height={18} rx={3} />
