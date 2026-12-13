@@ -16,7 +16,8 @@ import { daysBetween, pkDay, pkDayOf, PARCEL_STATUSES, plural, statusInfo, when 
 /** A filter handed in from elsewhere (Overview's tiles, Apply outcomes' "See them"); `nonce` makes a repeat apply. */
 export type ParcelPreset = { status: ParcelStatus | null; courier: number | null; nonce: number };
 
-const DAYS = 30;
+/** the same window as the Overview's "With the courier now" counts (Growtize's PARCELS_MAX_DAYS) */
+const DAYS = 90;
 
 export function Parcels({ header, preset }: { header: (sub: string) => ReactNode; preset: ParcelPreset | null }) {
   const insets = useSafeAreaInsets();
@@ -102,12 +103,12 @@ export function Parcels({ header, preset }: { header: (sub: string) => ReactNode
   ) : list.isError ? (
     <ErrorState error={list.error} onRetry={() => list.refetch()} />
   ) : (
-    <Empty icon="search" title="No parcels" detail={q ? `Nothing dispatched in the last ${DAYS} days matches “${q}”.` : 'No parcel dispatched in the last 30 days matches these filters.'} />
+    <Empty icon="search" title="No parcels" detail={q ? `Nothing dispatched in the last ${DAYS} days matches “${q}”.` : `No parcel dispatched in the last ${DAYS} days matches these filters.`} />
   );
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top }}>
-      {header('Parcels dispatched in the last 30 days')}
+      {header(`Parcels dispatched in the last ${DAYS} days`)}
       {top}
       <FlatList
         data={rows}

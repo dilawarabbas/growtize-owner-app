@@ -45,7 +45,9 @@ function Form({ d, cash }: { d: Expenses; cash: Cash | undefined }) {
   const n = rupees(amount);
   const lender = from < 0 ? d.lenders.find((l) => own(l.accountId) === from) : undefined;
   const balance = from > 0 ? (cash?.rows.find((r) => r.accountId === from) ?? null) : null;
-  const amountProblem = n === null || n <= 0 ? 'Enter the amount.' : balance && n > toNumber(balance.closing) ? `${balance.name} has only ${rs(balance.closing)}.` : undefined;
+  const amountProblem = n === null || n <= 0 ? 'Enter the amount.' : undefined;
+  // Growtize accepts a payment above the book balance (the books may be behind): warn, do not block
+  const lowWarning = n && balance && n > toNumber(balance.closing) ? `${balance.name} has only ${rs(balance.closing)} in the books; this takes it below zero.` : undefined;
   const noteLen = note.trim().replace(/\s+/g, ' ').length;
   const noteProblem = noteLen < 3 ? 'Say what it was for (at least 3 letters).' : undefined;
   const ready = !amountProblem && !noteProblem && !day.error && from !== 0 && head > 0;
@@ -78,7 +80,7 @@ function Form({ d, cash }: { d: Expenses; cash: Cash | undefined }) {
   const fromItems = [...d.payFrom.map((a) => ({ key: a.id, label: a.name })), ...d.lenders.map((l) => ({ key: own(l.accountId), label: `${l.person}'s own money (loan)` }))];
   return (
     <Stack gap={16}>
-      <AmountField value={amount} onChange={setAmount} help={amount ? amountProblem : undefined} helpTone={amountProblem ? 'bad' : undefined} />
+      <AmountField value={amount} onChange={setAmount} help={amount ? (amountProblem ?? lowWarning) : undefined} helpTone={amountProblem ? 'bad' : lowWarning ? 'warn' : undefined} />
       <ChoiceChips label="What for" items={d.heads.map((h) => ({ key: h.id, label: h.name }))} value={head || null} onChange={setHead} />
       <ChoiceChips
         label="Paid from"

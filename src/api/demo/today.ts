@@ -1,28 +1,33 @@
 import type { Today } from '../owner';
 
+/** A Pakistan day n days ago, as YYYY-MM-DD (the courier payments' own demo uses the same days). */
+const daysAgo = (n: number) => new Date(Date.now() + 5 * 3_600_000 - n * 86_400_000).toISOString().slice(0, 10);
+
 /** Sample data from the design canvas. Not real figures. Store 3 shows Today without a cash forecast (cash: null). */
 const all: Today = {
   asOf: new Date().toISOString(),
   sales: {
     today: { orders: 186, sales: '412300.00', avgOrder: '2217.00' },
     sameWeekdayLastWeek: { orders: 171, sales: '368100.00' },
-    byHour: [2, 1, 1, 0, 0, 1, 2, 4, 7, 10, 12, 14, 13, 15, 16, 9].map((v, hour) => ({
+    byHour: [2, 1, 1, 0, 0, 1, 2, 4, 7, 10, 12, 14, 13, 15, 16, 9, 0, 0, 0, 0, 0, 0, 0, 0].map((v, hour) => ({
       hour,
       today: String(v * 3200),
-      lastWeek: String([2, 1, 0, 0, 1, 1, 2, 3, 6, 9, 10, 11, 12, 13, 12, 14][hour]! * 3200),
+      lastWeek: String([2, 1, 0, 0, 1, 1, 2, 3, 6, 9, 10, 11, 12, 13, 12, 14, 13, 12, 11, 10, 8, 6, 4, 3][hour]! * 3200),
     })),
     month: { sales: '9840000.00', orders: 5412, target: '10500000.00', paceTarget: '10150000.00', neededPerDay: '660000.00' },
   },
   approvals: { count: 8, total: '36260.00', oldestHours: 3 },
-  operations: { toVerify: 42, toPack: 63, toBook: 18, oldestHours: { toVerify: 2.1, toPack: 5.4, toBook: 1.2 }, onHold: 9, notResponding: 14, stuckOverADay: 5 },
-  couriers: { deliveredPct: 86.2, returnedPct: 9.1, silent: 37, codOwed: '1260000.00', codOver15Days: '180000.00' },
+  operations: { toVerify: 42, toPack: 63, toBook: 18, oldestHours: { toVerify: 2, toPack: 5, toBook: 1 }, onHold: 9, notResponding: 14, stuckOverADay: 5 },
+  couriers: { deliveredPct: 86, returnedPct: 9, silent: 37, codOwed: '1260000.00', codOver15Days: '180000.00' },
   courierPayments: {
     expectedTotal: '618650.00',
-    count: 2,
+    // the same three as Couriers › Payments' demo: one gave no amount, so the total adds two
+    count: 3,
     overdue: 1,
     items: [
-      { id: 4417, courier: 'Leopards', amount: '132450.00', issuedOn: '2026-11-22', overdue: true },
-      { id: 4420, courier: 'Sonic', amount: '486200.00', issuedOn: '2026-11-28', overdue: false },
+      { id: 39, courier: 'CourierManager', amount: null, issuedOn: daysAgo(7), overdue: true },
+      { id: 40, courier: 'Leopards', amount: '132450.00', issuedOn: daysAgo(2), overdue: false },
+      { id: 41, courier: 'Sonic', amount: '486200.00', issuedOn: daysAgo(0), overdue: false },
     ],
   },
   market: { belowCost: 6, roomToRaise: 14, toReview: 9 },

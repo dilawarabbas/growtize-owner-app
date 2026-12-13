@@ -76,6 +76,26 @@ export function profitAtPrice(price: string, fullCost: string | null): { cost: n
   return { cost, amount: p - cost, pct: ((p - cost) / p) * 100 };
 }
 
+const packDistance = (a: Pack | null, b: Pack | null) => (!a || !b ? 1e15 : Math.abs(Math.log(Number(a.qty) / Number(b.qty))));
+
+/**
+ * Why the lowest and median leave this offer out, or null when it is counted. Follows Growtize's rule
+ * (packages/db/src/catalog/competitors.ts): in stock, a known pack in our unit, a match of the row's basis
+ * (confirmed when any is), and one size per shop, the one nearest our pack.
+ */
+export function notCounted(r: Pick<CompetitorRow, 'pack' | 'basis' | 'offers'>, o: CompetitorOffer): string | null {
+  if (!r.pack) return null;
+  if (!o.inStock) return 'out of stock';
+  if (!o.pack) return 'pack size not known';
+  if (o.pack.unit !== r.pack.unit) return 'sold by another unit';
+  if (o.state !== r.basis) return 'match not checked yet';
+  const mine = packDistance(r.pack, o.pack);
+  const nearer = r.offers.some(
+    (x) => x.matchId !== o.matchId && x.competitor === o.competitor && x.inStock && x.pack && x.pack.unit === r.pack!.unit && x.state === r.basis && packDistance(r.pack, x.pack) < mine,
+  );
+  return nearer ? 'another of their sizes is nearer ours' : null;
+}
+
 export type FlagCounts = Record<CompetitorFlag | 'no_comparable', number>;
 
 /** A size on the Market list: the report's row with the service's flags and its last 30 days' sales. */

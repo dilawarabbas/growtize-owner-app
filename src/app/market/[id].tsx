@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import { cachedSizes, decideMatch, getMarketSize, packText, POSITION_LABEL, profitAtPrice, sizeName, suggestedBelowFloor, type CompetitorOffer, type CompetitorRow } from '@/api/market';
+import { cachedSizes, decideMatch, getMarketSize, notCounted, packText, POSITION_LABEL, profitAtPrice, sizeName, suggestedBelowFloor, type CompetitorOffer, type CompetitorRow } from '@/api/market';
 import { count, date, pct, rs, rsShort, time, toNumber } from '@/lib/format';
 import { AppBar, Button, Card, Empty, ErrorState, Loading, Pill, Row, Screen, Stack } from '@/ui/components';
 import { Legend } from '@/ui/charts';
@@ -190,11 +190,14 @@ function Offers({ r }: { r: CompetitorRow }) {
     <Card>
       <T v="eyebrow">Competitor offers</T>
       {!offers.length ? <T v="sm" muted>No offers seen in the last three days.</T> : null}
+      {offers.length && r.basis === 'suggested' ? <T v="xs" muted>The lowest and median use matches nobody has checked yet. Confirm the right ones below.</T> : null}
       {offers.map((o) => {
         const d = decided[o.matchId];
         const pending = o.state === 'suggested' && !d;
         const per = o.comparable ? `${rs(o.comparable)} per ${ours}` : rs(o.price);
         const busy = decide.isPending && decide.variables?.matchId === o.matchId;
+        // a rejected offer kept on screen is no longer in the row: nothing to say about counting it
+        const why = r.offers.some((x) => x.matchId === o.matchId) ? notCounted(r, o) : null;
         return (
           <Stack key={o.matchId} gap={6} style={{ paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.sunk }}>
             <Row between>
@@ -204,6 +207,7 @@ function Offers({ r }: { r: CompetitorRow }) {
             <T v="xs" muted>
               {`${rs(o.price)} for ${packText(o.pack)} · seen ${seenText(o.seen)} · ${o.state === 'confirmed' || d === 'confirmed' ? 'confirmed match' : 'suggested match'}${o.inStock ? '' : ' · out of stock'}`}
             </T>
+            {why ? <T v="xs" tone="warn">{`Not counted in the lowest and median: ${why}`}</T> : null}
             {o.name ? <T v="xs" muted numberOfLines={2}>{`Their name: ${o.name}`}</T> : null}
             {pending ? (
               <Row gap={8}>

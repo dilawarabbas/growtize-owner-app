@@ -163,13 +163,31 @@ const PAY = '/money/pay';
  * `salary`: from Advances; `other`: any of `otherAccounts`, sent with `categoryId: null`.
  */
 export type PayKind = 'expense' | 'supplier_bill' | 'salary' | 'other';
-/** `usual`: the last amount paid to the account. */
-export type PayChoice = { id: number; name: string; usual: string | null };
-/** `paysBills` (migration 541, Purchasing): this system's bills are paid on the website; `unpaidBills` lists them. */
-export type PayCategory = { id: number; label: string; kind: PayKind; noun: string | null; paysBills?: boolean; accounts: PayChoice[] };
+/** `usual`: the last amount paid to the account; `description`: a line under the choice (e.g. what it covers). */
+export type PayChoice = { id: number; name: string; usual: string | null; description?: string | null };
+/** A meter (migration 545): what a payment is made against, posting to `accountId`; `usual` is its own last payment. */
+export type PayRef = { id: number; accountId: number; label: string; description: string | null; usual: string | null };
+/**
+ * `paysBills` (migration 541, Purchasing): this system's bills are paid on the website; `unpaidBills` lists them.
+ * `refs` (545): when there are any, Which one? lists them instead of the accounts. Both optional for an older server.
+ */
+export type PayCategory = { id: number; label: string; kind: PayKind; noun: string | null; paysBills?: boolean; accounts: PayChoice[]; refs?: PayRef[] };
 /** A bill still to pay (growtize-node money/pay.ts UnpaidBill): `left` = total − paid. */
 export type UnpaidBill = { id: number; code: string; supplier: string; billDate: string; supplierRef: string | null; total: string; paid: string; left: string };
 export type PayForm = { categories: PayCategory[]; payFrom: IdName[]; stores: IdName[]; otherAccounts: IdName[]; unpaidBills?: UnpaidBill[]; waitsForOwner: boolean };
+
+/**
+ * The account a payment goes to (as the portal's PaySomething): with meters, the chosen meter's account (none until one
+ * is chosen); one account, that one; several, the picked one. `other` categories pick from `otherAccounts`.
+ */
+export function payTarget(cat: PayCategory, picked: number, refId: number): { accountId: number; refId: number | null } {
+  const refs = cat.kind === 'expense' ? (cat.refs ?? []) : [];
+  if (refs.length) {
+    const r = refs.find((x) => x.id === refId);
+    return { accountId: r?.accountId ?? 0, refId: r?.id ?? null };
+  }
+  return { accountId: cat.kind === 'expense' && cat.accounts.length === 1 ? cat.accounts[0]!.id : picked, refId: null };
+}
 
 /** "Internet – StormFiber" under its category reads "StormFiber". */
 export const choiceName = (name: string) => name.replace(/^.* – /, '');
@@ -181,6 +199,8 @@ export const choiceName = (name: string) => name.replace(/^.* – /, '');
 export type PayBody = Keyed & {
   categoryId: number | null;
   accountId: number;
+  /** the meter it was paid against (545); its label goes on the voucher */
+  refId?: number | null;
   paidFromAccountId: number;
   storeId: number | null;
   amount: string;
@@ -513,8 +533,9 @@ export type PayoutKind = 'self' | 'growtize' | 'outside';
 export type PayoutState = 'booked' | 'to_book' | 'not_booked' | 'on_its_way' | 'failed' | 'before_start';
 /** One payment out of the wallet; `txnId` null = sent from Growtize, not on the Statement yet. */
 export type Payout = {
-  txnId: string | null;
-  transferId: string | null;
+  /** numbers in Growtize (LogipayPayoutView) */
+  txnId: number | null;
+  transferId: number | null;
   at: string;
   kind: PayoutKind;
   to: string;
@@ -531,5 +552,5 @@ export type BookPayoutBody = Keyed & { accountId: number; memo: string | null };
 
 export const getPaymentsOut = (page = 1) => api.get<PaymentsOut>(`${P}/payments-out`, { query: { page }, demo: () => demo.paymentsOut(page) });
 /** **F key**, only for `state: "to_book"`: a posted Payment Voucher, that account ← the wallet. */
-export const bookPayout = (txnId: string, b: BookPayoutBody) =>
-  api.post<{ voucherId: number }>(`${P}/payments-out/${encodeURIComponent(txnId)}/book`, b, { demo: () => demo.bookPayout(txnId, b) });
+export const bookPayout = (txnId: number, b: BookPayoutBody) =>
+  api.post<{ voucherId: number }>(`${P}/payments-out/${txnId}/book`, b, { demo: () => demo.bookPayout(txnId, b) });

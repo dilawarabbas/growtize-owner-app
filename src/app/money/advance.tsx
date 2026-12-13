@@ -41,7 +41,8 @@ function Form({ d, cash, first }: { d: Advances; cash: Cash | undefined; first: 
   const left = advanceLeft(s?.leftThisMonth == null ? null : toNumber(s.leftThisMonth), n);
   const bal = balance ? afterPaying(toNumber(balance.closing), n) : null;
   const reasonOk = reason.trim().length >= 3;
-  const ready = n > 0 && (bal?.enough ?? true) && reasonOk && !day.error && !!s && from > 0;
+  // Growtize accepts a payment above the book balance: the help line warns, it does not block
+  const ready = n > 0 && reasonOk && !day.error && !!s && from > 0;
 
   const save = useMutation({
     mutationFn: () => payAdvance({ accountId: who, amount: n.toFixed(2), fromAccountId: from, date: day.ymd!, reason: reason.trim(), key }),
@@ -85,8 +86,8 @@ function Form({ d, cash, first }: { d: Advances; cash: Cash | undefined; first: 
         items={d.payFrom.map((a) => ({ key: a.id, label: a.name }))}
         value={from}
         onChange={setFrom}
-        help={balance && bal ? (bal.enough ? `${balance.name} has ${rs(balance.closing)} · ${rs(bal.after)} after this` : `${balance.name} has only ${rs(balance.closing)}`) : undefined}
-        helpTone={bal && !bal.enough ? 'bad' : undefined}
+        help={balance && bal ? (bal.enough ? `${balance.name} has ${rs(balance.closing)} · ${rs(bal.after)} after this` : `${balance.name} has only ${rs(balance.closing)} in the books; this takes it below zero`) : undefined}
+        helpTone={bal && !bal.enough ? 'warn' : undefined}
       />
       <DayField day={day} />
       <Field label="Reason (required)" value={reason} onChangeText={setReason} placeholder="e.g. Family need" maxLength={300} help={reason && !reasonOk ? 'At least 3 letters.' : undefined} helpTone={reason && !reasonOk ? 'bad' : undefined} />

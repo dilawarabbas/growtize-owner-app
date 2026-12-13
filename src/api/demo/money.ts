@@ -662,12 +662,12 @@ export const sendPayment = (id: number): SendPayment => structuredClone(sendRow(
 
 const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 const statement: Payout[] = [
-  { txnId: 'T90041', transferId: 'LP4990', at: ago(5), kind: 'growtize', to: 'Al-Sajid Pansar', detail: 'Meezan Bank ****0193 · December spices', amount: '42000.00', state: 'booked', voucherId: 4985, bookedTo: 'Suppliers payable', note: null },
-  { txnId: 'T90037', transferId: null, at: ago(20), kind: 'outside', to: 'Kashif Traders', detail: 'JazzCash 0300-1234567', amount: '8500.00', state: 'to_book', voucherId: null, bookedTo: null, note: null },
-  { txnId: 'T90033', transferId: null, at: ago(30), kind: 'self', to: 'Dilawar Abbas (own account)', detail: 'HBL ****4821', amount: '150000.00', state: 'booked', voucherId: 4962, bookedTo: 'HBL – Current', note: null },
-  { txnId: 'T90029', transferId: null, at: ago(52), kind: 'outside', to: 'Packwell Bottles', detail: 'UBL ****7730', amount: '18250.00', state: 'to_book', voucherId: null, bookedTo: null, note: null },
-  { txnId: 'T90021', transferId: 'LP4930', at: ago(75), kind: 'growtize', to: 'Rafiq Printers', detail: 'Bank Alfalah ****2254 · labels', amount: '6400.00', state: 'not_booked', voucherId: null, bookedTo: null, note: 'Paid, not booked: the account Printing was closed. Book it in the portal.' },
-  { txnId: 'T88710', transferId: null, at: ago(24 * 40), kind: 'outside', to: 'Al-Sajid Pansar', detail: 'Meezan Bank ****0193', amount: '30000.00', state: 'before_start', voucherId: null, bookedTo: null, note: null },
+  { txnId: 90041, transferId: 4990, at: ago(5), kind: 'growtize', to: 'Al-Sajid Pansar', detail: 'Meezan Bank ****0193 · December spices', amount: '42000.00', state: 'booked', voucherId: 4985, bookedTo: 'Suppliers payable', note: null },
+  { txnId: 90037, transferId: null, at: ago(20), kind: 'outside', to: 'Kashif Traders', detail: 'JazzCash 0300-1234567', amount: '8500.00', state: 'to_book', voucherId: null, bookedTo: null, note: null },
+  { txnId: 90033, transferId: null, at: ago(30), kind: 'self', to: 'Dilawar Abbas (own account)', detail: 'HBL ****4821', amount: '150000.00', state: 'booked', voucherId: 4962, bookedTo: 'HBL – Current', note: null },
+  { txnId: 90029, transferId: null, at: ago(52), kind: 'outside', to: 'Packwell Bottles', detail: 'UBL ****7730', amount: '18250.00', state: 'to_book', voucherId: null, bookedTo: null, note: null },
+  { txnId: 90021, transferId: 4930, at: ago(75), kind: 'growtize', to: 'Rafiq Printers', detail: 'Bank Alfalah ****2254 · labels', amount: '6400.00', state: 'not_booked', voucherId: null, bookedTo: null, note: 'Paid, not booked: the account Printing was closed. Book it in the portal.' },
+  { txnId: 88710, transferId: null, at: ago(24 * 40), kind: 'outside', to: 'Al-Sajid Pansar', detail: 'Meezan Bank ****0193', amount: '30000.00', state: 'before_start', voucherId: null, bookedTo: null, note: null },
 ];
 
 /** Payments sent from this demo show first, as Growtize payments not on the Statement yet. */
@@ -676,7 +676,7 @@ export function paymentsOut(page: number): PaymentsOut {
     .filter((s) => s.status !== 'code_sent')
     .map((s) => ({
       txnId: null,
-      transferId: s.walletReference,
+      transferId: s.id,
       at: s.createdAt,
       kind: s.own ? 'self' : 'growtize',
       to: s.title,
@@ -691,7 +691,7 @@ export function paymentsOut(page: number): PaymentsOut {
 }
 
 const bookKeys = new Map<string, number>();
-export function bookPayout(txnId: string, b: BookPayoutBody): { voucherId: number } {
+export function bookPayout(txnId: number, b: BookPayoutBody): { voucherId: number } {
   const again = bookKeys.get(b.key);
   if (again !== undefined) return { voucherId: again };
   const r = statement.find((x) => x.txnId === txnId) ?? refuse('That is not a payment out of the wallet.', 'LINE_NOT_FOUND', 404);
@@ -717,7 +717,18 @@ const payCats: PayCategory[] = [
   { id: 6, label: 'Staff meals', kind: 'expense', noun: null, accounts: [{ id: 305, name: 'Staff meals', usual: null }] },
   { id: 7, label: 'Packing material', kind: 'expense', noun: null, accounts: [{ id: 306, name: 'Packing material', usual: '20000.00' }] },
   { id: 8, label: 'Printing and labels', kind: 'expense', noun: null, accounts: [{ id: 307, name: 'Printing and labels', usual: null }] },
-  { id: 9, label: 'Electricity', kind: 'expense', noun: 'meter', accounts: [{ id: 308, name: 'Electricity', usual: '14600.00' }, { id: 309, name: 'Electricity – Aansa shop', usual: '8200.00' }] },
+  {
+    id: 9,
+    label: 'Electricity',
+    kind: 'expense',
+    noun: 'meter',
+    accounts: [{ id: 308, name: 'Electricity', usual: '14600.00' }],
+    // meters (migration 545): two on one account, each with its own usual amount
+    refs: [
+      { id: 1, accountId: 308, label: 'Warehouse meter', description: 'Reference 04 12345 6789012', usual: '14600.00' },
+      { id: 2, accountId: 308, label: 'Office meter', description: 'Reference 04 12345 6789055', usual: '6400.00' },
+    ],
+  },
   { id: 10, label: 'Gas', kind: 'expense', noun: null, accounts: [{ id: 310, name: 'Gas', usual: '2100.00' }] },
   { id: 11, label: 'Internet', kind: 'expense', noun: 'connection', accounts: [{ id: 311, name: 'Internet – StormFiber', usual: '4500.00' }, { id: 312, name: 'Internet – Wateen', usual: '3800.00' }] },
   { id: 12, label: 'Phone and SMS', kind: 'expense', noun: null, accounts: [{ id: 313, name: 'Phone and SMS', usual: '1500.00' }] },
@@ -763,6 +774,11 @@ export function recordPayment(b: PayBody, receipt: ReceiptFile | null = null): P
   const n = needAmount(b.amount);
   const choice = b.categoryId === null ? otherAccounts.find((a) => a.id === b.accountId) : payCats.find((c) => c.id === b.categoryId)?.accounts.find((a) => a.id === b.accountId);
   if (!choice) refuse(b.categoryId === null ? 'Choose what it was for from the list.' : 'Choose which one from the list.');
+  // a meter must be one of this category's, on this account (as Growtize)
+  if (b.refId != null) {
+    const r = payCats.find((c) => c.id === b.categoryId)?.refs?.find((x) => x.id === b.refId);
+    if (!r || r.accountId !== b.accountId) refuse('Choose which one from the list.');
+  }
   const from = acc(b.paidFromAccountId);
   const note = b.note.trim();
   if (note.length > 300) refuse('Keep the note under 300 characters.', 'TEXT_TOO_LONG', 422);

@@ -3,6 +3,7 @@ import type {
   CashForecast,
   CodAgeing,
   CourierScorecardReport,
+  FunnelDrop,
   FunnelReport,
   ProfitAndLoss,
   ProductSalesReport,
@@ -190,10 +191,27 @@ export function demoFunnel(query: Query): FunnelReport {
     steps: steps.map(([key, name, n], i) => {
       const orders = Math.round(n * f);
       const next = steps[i + 1] ? Math.round(steps[i + 1]![2] * f) : orders;
-      return { key, name, orders, amount: money(orders * AVG_ORDER), ofPlaced: Math.round((orders / placed) * 1000) / 10, drops: [], dropped: { orders: orders - next, amount: money((orders - next) * AVG_ORDER) } };
+      const gone = orders - next;
+      // why orders stopped at this step, as Growtize names them: most are real losses at the start, in progress later
+      const split = CAUSES[key] ?? [];
+      let left = gone;
+      const drops: FunnelDrop[] = split.map(([cause, label, share], j) => {
+        const n2 = j === split.length - 1 ? left : Math.round(gone * share);
+        left -= n2;
+        return { key: `${i}:${cause}`, cause, name: label, orders: n2, amount: money(n2 * AVG_ORDER) };
+      });
+      return { key, name, orders, amount: money(orders * AVG_ORDER), ofPlaced: Math.round((orders / placed) * 1000) / 10, drops, dropped: { orders: gone, amount: money(gone * AVG_ORDER) } };
     }),
   };
 }
+
+const CAUSES: Record<string, [string, string, number][]> = {
+  placed: [['cancelled', 'Cancelled', 0.62], ['not_responding', 'Customer not responding', 0.2], ['open', 'Still being worked', 0.18]],
+  verified: [['on_hold', 'On hold', 0.6], ['open', 'Still being worked', 0.4]],
+  packed: [['open', 'Still being worked', 1]],
+  shipped: [['with_courier', 'Still with the courier', 0.7], ['returned', 'Came back', 0.26], ['lost', 'Lost by the courier', 0.04]],
+  delivered: [['unpaid', 'Delivered, money not received yet', 1]],
+};
 
 function speedRow(key: string, name: string, orders: number, cancelRate: number): SpeedRow {
   const stopped = Math.round((orders * cancelRate) / 100);
@@ -387,6 +405,9 @@ function figures(orders: number, delivered: number, contribution: number): Reali
     courierCharges: money(orders * 205),
     returnCost: money(cameBack * 410),
     refunds: money(orders * 4),
+    paymentFees: money(orders * 22),
+    withholding: money(orders * 9),
+    pointsCost: money(orders * 6),
     contribution: money(contribution),
     perOrder: orders ? money(contribution / orders) : null,
     marginPercent: 12.3,
@@ -422,7 +443,7 @@ export function demoRealisedProfit(query: Query): RealisedSummary {
     shipmentCostSet: true,
     costBasis: 'stock_value',
     stockValueStartedOn: '2026-07-01',
-    paymentFeesKept: false,
+    paymentFeesKept: true,
     stores: STORES,
   };
 }

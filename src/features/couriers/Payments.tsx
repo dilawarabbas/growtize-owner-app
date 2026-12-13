@@ -34,6 +34,8 @@ export function Payments({ header }: { header: (sub: string) => ReactNode }) {
   const sum = d?.summary;
   const overdueDays = d?.overdueDays ?? OVERDUE_DAYS;
   const open = sum ? sum.expected + sum.disputed : 0;
+  // the expected total adds only the payments where the courier said an amount; say how many gave none (from the list shown)
+  const noAmount = filter === 'open' || filter === 'expected' ? (d?.rows ?? []).filter((r) => r.status === 'expected' && r.amount === null).length : 0;
 
   return (
     <Screen header={header('What the couriers say they paid you')} onRefresh={() => q.refetch()}>
@@ -42,7 +44,7 @@ export function Payments({ header }: { header: (sub: string) => ReactNode }) {
           <Card tight kind="amber">
             <T v="xs" color="#6E4300">Expected</T>
             <T v="kpi" numberOfLines={1} adjustsFontSizeToFit>{rs(sum.amount)}</T>
-            <T v="xs" color="#6E4300">{sum.expected ? `from ${plural(sum.expected, 'payment')}` : 'No payment expected'}</T>
+            <T v="xs" color="#6E4300">{sum.expected ? `from ${plural(sum.expected, 'payment')}${noAmount ? `, ${noAmount} with no amount given` : ''}` : 'No payment expected'}</T>
           </Card>
           <Card tight kind={sum.overdue || sum.disputed ? 'rose' : 'plain'}>
             <T v="xs" muted>Late or disputed</T>

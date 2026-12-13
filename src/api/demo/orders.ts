@@ -10,6 +10,34 @@ const known: Record<number, { no: string; storeId: number }> = {
 };
 
 export function demoOrder(id: number): OrderPage {
+  const o = baseOrder(id);
+  // OK-20431 (the second parcel in Couriers › Parcels): a COD order paid Rs 500 ahead, still with the courier, which collects the rest
+  if (id === 118_499) {
+    return {
+      ...o,
+      storeId: 2,
+      orderNo: 'OK-20431',
+      totals: { subtotal: '1960.00', shipping: '0.00', discount: '0.00', legacyAdjustment: '0.00', total: '1960.00' },
+      customer: { ...o.customer, city: 'Karachi' },
+      booking: { requested: true, courierAccountId: 12, courierName: 'Leopards', trackingNo: 'LE 7734410283' },
+      state: 'in_transit',
+      paymentMethod: 'cod',
+      paid: false,
+      paidAhead: '500.00',
+      refund: { requested: null, refunded: false },
+      flags: { ...o.flags, returnedByCourier: false, returnReceived: false },
+      lines: [o.lines[0]!, { id: 3, itemName: 'Rose Water 250 ml', sku: 'OK-0311', count: 1, unitPrice: '580.00', form: 'Bottle', productName: 'Rose Water', packSize: '250 ml' }],
+      timeline: [
+        { at: '2026-11-25T12:02:00.000Z', type: 'shipped', detail: 'Shipped with Leopards', by: 'Packing' },
+        { at: '2026-11-24T09:30:00.000Z', type: 'payment', detail: 'Rs 500 paid ahead by bank transfer', by: 'Support desk' },
+        { at: '2026-11-24T06:15:00.000Z', type: 'verified', detail: 'Verified · WhatsApp reply YES', by: 'Automation' },
+      ],
+    };
+  }
+  return o;
+}
+
+function baseOrder(id: number): OrderPage {
   const k = known[id] ?? { no: 'PS-118204', storeId: 1 };
   return {
     id,
@@ -40,7 +68,12 @@ export function demoOrder(id: number): OrderPage {
   };
 }
 
-export function demoCourierEvents(_id: number): CourierEvent[] {
+export function demoCourierEvents(id: number): CourierEvent[] {
+  if (id === 118_499)
+    return [
+      { status: 'Arrived at the Karachi station', at: '2026-11-27T04:40:00.000Z', trackingNo: 'LE 7734410283', source: 'tracking' },
+      { status: 'Booked', at: '2026-11-25T12:02:00.000Z', trackingNo: 'LE 7734410283', source: 'tracking' },
+    ];
   return [
     { status: 'Returned to shipper', at: '2026-11-28T09:10:00.000Z', trackingNo: 'TRX 30412188020', source: 'tracking' },
     { status: 'Refused, box damaged', at: '2026-11-27T08:30:00.000Z', trackingNo: 'TRX 30412188020', source: 'tracking' },
