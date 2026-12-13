@@ -108,11 +108,11 @@ describe('Send money and money out of the wallet (§8.10)', () => {
   it('sends with a key, confirms with the code alone, and books a payout by its Statement id', async () => {
     await m.sendMoney({ beneficiaryId: 302, amount: '15000.00', accountId: 31, memo: 'Spices', pin: '583920', key: K });
     await m.confirmSend(5001, '123456');
-    await m.bookPayout('T 9/1', { accountId: 25, memo: null, key: K });
+    await m.bookPayout(90037, { accountId: 25, memo: null, key: K });
     expect(post.mock.calls.map((c) => [c[0], c[1]])).toEqual([
       ['/owner/money/send', { beneficiaryId: 302, amount: '15000.00', accountId: 31, memo: 'Spices', pin: '583920', key: K }],
       ['/owner/money/send/5001/confirm', { code: '123456' }],
-      ['/owner/money/payments-out/T%209%2F1/book', { accountId: 25, memo: null, key: K }],
+      ['/owner/money/payments-out/90037/book', { accountId: 25, memo: null, key: K }],
     ]);
     // every transfer and every confirm asks for the fingerprint again (owner, 10-12-2026); booking does not move money
     expect(post.mock.calls.map((c) => c[2]?.freshFingerprint)).toEqual([true, true, undefined]);
@@ -204,5 +204,27 @@ describe('I paid something and Payments to OK (§8.11, /money/pay)', () => {
   it('shows the part of an account name after its category', () => {
     expect(m.choiceName('Internet – StormFiber')).toBe('StormFiber');
     expect(m.choiceName('Electricity')).toBe('Electricity');
+  });
+});
+
+describe('payTarget: which account a payment goes to (meters, growtize-node 545)', () => {
+  const cat = (c: Partial<m.PayCategory>): m.PayCategory => ({ id: 7, label: 'Electricity', kind: 'expense', noun: 'meter', accounts: [{ id: 50, name: 'Electricity', usual: null }], ...c });
+  it('a category with meters goes to the chosen meter’s account and names the meter', () => {
+    const c = cat({ refs: [{ id: 3, accountId: 50, label: 'Shop meter', description: 'Ref 0412', usual: '8200.00' }, { id: 4, accountId: 51, label: 'Godown meter', description: null, usual: null }] });
+    expect(m.payTarget(c, 0, 4)).toEqual({ accountId: 51, refId: 4 });
+  });
+  it('with meters and none chosen there is no account yet', () => {
+    const c = cat({ refs: [{ id: 3, accountId: 50, label: 'Shop meter', description: null, usual: null }] });
+    expect(m.payTarget(c, 50, 0)).toEqual({ accountId: 0, refId: null });
+  });
+  it('one account and no meters: that account', () => {
+    expect(m.payTarget(cat({}), 0, 0)).toEqual({ accountId: 50, refId: null });
+  });
+  it('several accounts: the picked one', () => {
+    expect(m.payTarget(cat({ accounts: [{ id: 50, name: 'A', usual: null }, { id: 52, name: 'B', usual: null }] }), 52, 0)).toEqual({ accountId: 52, refId: null });
+  });
+  it('the meter is sent with the payment', async () => {
+    await m.recordPayment({ categoryId: 7, accountId: 51, refId: 4, paidFromAccountId: 1, storeId: null, amount: '100.00', date: '2026-12-13', note: '', key: K });
+    expect(post.mock.calls.at(-1)![1]).toMatchObject({ refId: 4, accountId: 51 });
   });
 });

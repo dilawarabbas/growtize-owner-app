@@ -45,6 +45,11 @@ function lookAt(b: Brief): string[] {
   if (b.held.items) out.push(`${plural(b.held.items, 'courier line')} (${rs(b.held.amount)}) waiting for someone in Courier remittances.`);
   if (b.belowZero.items) out.push(`${plural(b.belowZero.items, 'item')} below zero in stock${b.belowZero.names.length ? `: ${b.belowZero.names.join(', ')}${b.belowZero.items > b.belowZero.names.length ? ', …' : ''}` : ''}.`);
   if (b.lowStock) out.push(`${plural(b.lowStock, 'item')} below their minimum stock.`);
+  if (b.failedDeliveries?.n) out.push(`${plural(b.failedDeliveries.n, 'failed delivery', 'failed deliveries')} to call (${count(b.failedDeliveries.notCalled)} not called yet).`);
+  if (b.emailsWaiting?.n) {
+    const w = b.emailsWaiting;
+    out.push(`${plural(w.n, 'customer e-mail')} waiting past ${plural(w.targetHours, 'working hour')}${w.oldestHours !== null ? ` (oldest ${count(w.oldestHours)} h)` : ''}.`);
+  }
   if (b.failedMessages) out.push(`${plural(b.failedMessages, 'customer message')} failed to send.`);
   out.push(...b.monthClose);
   if (b.customerData?.newIssues) out.push(`${plural(b.customerData.newIssues, 'new customer-data issue')} this week (${b.customerData.bySection.map((x) => `${x.label} ${count(x.count)}`).join(', ')}).`);

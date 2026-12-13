@@ -6,6 +6,7 @@ import {
   demoApproval,
   demoApprovals,
   demoApprove,
+  demoCampaign,
   demoApplyBatch,
   demoDecide,
   demoDiscardBatch,
@@ -141,7 +142,8 @@ export function inboxAmount(it: Pick<InboxItem, 'kind' | 'amount' | 'unit'>): st
   if (it.unit === 'people') return `${count(Math.round(n))} people`;
   if (it.kind === 'discount' || it.kind === 'phone_order') return `${rs(it.amount)} off`;
   if (it.kind === 'price') return `${signed(n, rsShort(Math.abs(n)))}/mo`;
-  if (it.kind === 'stock') return signed(n, rs(Math.abs(n)));
+  // Growtize sends 0 both for no value change and for a proposal only to investigate: do not show a firm Rs 0
+  if (it.kind === 'stock') return n === 0 ? 'value not set' : signed(n, rs(Math.abs(n)));
   return rs(it.amount);
 }
 
@@ -208,6 +210,30 @@ export type ApprovalList = { rows: ApprovalRow[]; total: number; pending: number
 
 /** packages/db/src/approvals/service.ts ApprovalDecision */
 export type ApprovalDecision = { id: number; status: ApprovalStatus; message: string; version: number; orderId?: number };
+
+/**
+ * An e-mail campaign as the portal shows it (packages/db/src/marketing/campaigns.ts CampaignView; §9.2): the fields the
+ * approve sheet reads. `problems`: what stops it being approved now (empty: it can be scheduled).
+ */
+export type CampaignView = {
+  id: number;
+  code: string;
+  name: string;
+  status: string;
+  subject: string | null;
+  preheader: string | null;
+  templateName: string | null;
+  audienceName: string | null;
+  audienceCount: { total: number | null; mailable: number | null; countedAt: string | null };
+  planDay: string | null;
+  scheduledAt: string | null;
+  problems: string[];
+  version: number;
+};
+
+/** GET /marketing/:store/campaigns/:id (bearer, §9.2): `store` is the card's storeId. */
+export const getCampaign = (storeId: number, id: number) =>
+  api.get<CampaignView>(`/marketing/${storeId}/campaigns/${id}`, { demo: () => demoCampaign(id) });
 
 /** GET /approvals?status=&order=&customer=&offset= (100 a page, newest asked first; pending by default). */
 export const getApprovals = (f: { status?: ApprovalStatus | 'all'; order?: number; customer?: number; offset?: number } = {}) =>

@@ -239,6 +239,10 @@ export type Brief = {
   belowZero: { items: number; names: string[] };
   lowStock: number;
   failedMessages: number;
+  /** customer e-mails waiting past the reply target, when any */
+  emailsWaiting?: { n: number; targetHours: number; oldestHours: number | null; byAddress: { address: string; n: number }[] };
+  /** failed deliveries with an open call task now, and how many have had no call yet, when any */
+  failedDeliveries?: { n: number; notCalled: number };
   /** why the month waiting to close cannot, in sentences */
   monthClose: string[];
   /** approval requests waiting for the owner (left out when none) */

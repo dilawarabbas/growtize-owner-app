@@ -1,5 +1,5 @@
 import { ApiError } from '../client';
-import type { ApprovalDecision, ApprovalList, ApprovalRow, ApprovalStatus, DecideAnswer, Inbox, InboxItem, InboxKind, PriceBatch, RepairRow, RepairState } from '../approvals';
+import type { ApprovalDecision, ApprovalList, ApprovalRow, ApprovalStatus, CampaignView, DecideAnswer, Inbox, InboxItem, InboxKind, PriceBatch, RepairRow, RepairState } from '../approvals';
 
 /** Sample data from the design canvas (Approvals, ApprovalDetail, PriceBatch, StockRepair, ApprovalHistory). Not real figures. */
 
@@ -256,4 +256,23 @@ export function demoDecide(decision: 'approve' | 'reject', items: Pick<InboxItem
     }
   }
   return out;
+}
+
+/** The campaign behind the demo's campaign card (id 7). */
+export function demoCampaign(id: number): CampaignView {
+  return {
+    id,
+    code: 'WINTER-HONEY',
+    name: 'Winter honey offer',
+    status: 'draft',
+    subject: 'Raw honey for the cold months, 10% off this week',
+    preheader: 'Sidr and wildflower honey, sent the next day',
+    templateName: 'Offer, one product',
+    audienceName: 'Bought honey in the last year',
+    audienceCount: { total: 1312, mailable: 1240, countedAt: new Date(Date.now() - 40 * 60_000).toISOString() },
+    planDay: null,
+    scheduledAt: null,
+    problems: [],
+    version: 3,
+  };
 }

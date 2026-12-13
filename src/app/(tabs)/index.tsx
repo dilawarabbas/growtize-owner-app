@@ -123,8 +123,8 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
       <Card onPress={() => router.push('/(tabs)/couriers')} label="Couriers">
         <CardHead title="Couriers · this month" link="Couriers" />
         <Grid cols={3}>
-          <Stack gap={0}><T v="kpi" tone="ok">{pct(d.couriers.deliveredPct)}</T><T v="xs" muted>delivered</T></Stack>
-          <Stack gap={0}><T v="kpi">{pct(d.couriers.returnedPct)}</T><T v="xs" muted>returned</T></Stack>
+          <Stack gap={0}><T v="kpi" tone="ok">{pct(d.couriers.deliveredPct, 0)}</T><T v="xs" muted>delivered</T></Stack>
+          <Stack gap={0}><T v="kpi">{pct(d.couriers.returnedPct, 0)}</T><T v="xs" muted>returned</T></Stack>
           <Stack gap={0}><T v="kpi" tone={d.couriers.silent ? 'warn' : undefined}>{count(d.couriers.silent)}</T><T v="xs" muted>silent 5+ days</T></Stack>
         </Grid>
         <T v="sm" muted>COD couriers owe <T v="sm" b num>{rsShort(d.couriers.codOwed)}</T>{` · ${rsShort(d.couriers.codOver15Days)} over 15 days`}</T>
@@ -135,7 +135,7 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
           <CardHead title="Expected from couriers" link="Payments" />
           <Row between>
             <T v="kpi">{rs(d.courierPayments.expectedTotal)}</T>
-            <Pill tone="warn">{d.courierPayments.count === 1 ? '1 payment to confirm' : `${d.courierPayments.count} payments to confirm`}</Pill>
+            <Pill tone="warn">{d.courierPayments.count === 1 ? '1 payment expected' : `${d.courierPayments.count} payments expected`}</Pill>
           </Row>
           {d.courierPayments.overdue ? <T v="sm" b tone="bad">{d.courierPayments.overdue === 1 ? '1 overdue' : `${d.courierPayments.overdue} overdue`}</T> : null}
           <T v="sm" muted>{d.courierPayments.items.map((p) => `${p.courier}${p.amount === null ? '' : ` ${rs(p.amount)}`}${p.overdue ? ' (overdue)' : ''}`).join(' · ')}</T>

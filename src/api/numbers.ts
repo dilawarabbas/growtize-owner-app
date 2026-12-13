@@ -170,6 +170,12 @@ export type RealisedFigures = {
   courierCharges: string;
   returnCost: string;
   refunds: string;
+  /** what the LogiPay wallet took for collecting the cash (sales tax on COD, financing fee, cash handling) */
+  paymentFees: string;
+  /** income tax paid in advance on the cash collected: shown, not taken off */
+  withholding: string;
+  /** points the orders earn, at the store's point value */
+  pointsCost: string;
   contribution: string;
   perOrder: string | null;
   marginPercent: number | null;
@@ -203,7 +209,7 @@ export type RealisedSummary = {
   shipmentCostSet: boolean;
   costBasis: string;
   stockValueStartedOn: string | null;
-  paymentFeesKept: false;
+  paymentFeesKept: true;
   stores: StoreRef[];
 };
 

@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
-import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import {
   INBOX_KINDS,
   INBOX_LABEL,
   INBOX_TONE,
   decideCard,
   decisionProblem,
+  getCampaign,
   getInbox,
   inboxAmount,
   inboxOrderId,
@@ -255,7 +256,10 @@ export default function ApprovalsScreen() {
               <T v="sm" muted>{[confirm.title, confirm.store, confirm.askedBy ? `asked by ${confirm.askedBy}` : null].filter(Boolean).join(' · ')}</T>
             </Stack>
             {confirm.kind === 'campaign' ? (
-              <T v="xs" muted>{`${inboxReason(confirm) ?? 'It goes at the next send slot'}${confirm.needsFingerprint ? ', after your fingerprint' : ''}. To stop it after that, use the portal.`}</T>
+              <>
+                <CampaignPreview it={confirm} />
+                <T v="xs" muted>{`${inboxReason(confirm) ?? 'It goes at the next send slot'}${confirm.needsFingerprint ? ', after your fingerprint' : ''}. To stop it after that, use the portal.`}</T>
+              </>
             ) : (
               <>
                 {confirm.reason ? <T v="sm" color={colors.fg2}>{`“${confirm.reason}”`}</T> : null}
@@ -334,6 +338,27 @@ function InboxCard({ it, done, busy, onApprove, onReject }: { it: InboxItem; don
           {review ? <Button title="Review" flex={1} onPress={() => router.push(review)} /> : <Button title="Approve" flex={1} busy={busy} onPress={onApprove} />}
         </Row>
       )}
+    </Card>
+  );
+}
+
+/** What the campaign says and who gets it (GET /marketing/:store/campaigns/:id), so it is seen before it is approved. */
+function CampaignPreview({ it }: { it: InboxItem }) {
+  const id = it.link?.screen === 'campaign' ? it.link.id : it.id;
+  const q = useQuery({ queryKey: ['campaign', it.storeId, id], queryFn: () => getCampaign(it.storeId!, id), enabled: it.storeId != null });
+  if (q.isPending && it.storeId != null) return <T v="xs" muted>Loading the campaign…</T>;
+  // the approval does not depend on it: say so and let the owner go on
+  if (!q.data) return <T v="xs" muted>The campaign could not be read; open it in the portal to see it.</T>;
+  const c = q.data;
+  const people = c.audienceCount.mailable;
+  return (
+    <Card tight label="The campaign">
+      {c.subject ? <T v="sm" b>{c.subject}</T> : <T v="sm" muted>No subject yet</T>}
+      {c.preheader ? <T v="xs" muted>{c.preheader}</T> : null}
+      <T v="xs" color={colors.fg2}>
+        {[c.templateName ? `Template: ${c.templateName}` : null, c.audienceName ? `To: ${c.audienceName}` : null, people !== null ? `${people.toLocaleString('en-US')} can be e-mailed` : null].filter(Boolean).join(' · ')}
+      </T>
+      {c.problems.length ? <T v="xs" tone="bad">{c.problems.join(' ')}</T> : null}
     </Card>
   );
 }

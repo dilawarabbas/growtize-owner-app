@@ -57,9 +57,9 @@ function Form({ p, d, cash }: { p: Params; d: OwnerLoans; cash: Cash }) {
       ? 'Enter the amount.'
       : kind === 'repaid' && n > owed
         ? `More than the business owes ${name} (${rs(owed)}).`
-        : kind === 'repaid' && balance !== null && n > toNumber(balance)
-          ? `That account has only ${rs(balance)}.`
-          : undefined;
+        : undefined;
+  // Growtize accepts a payment above the book balance (the books may be behind): warn, do not block
+  const lowWarning = !amountHelp && kind === 'repaid' && balance !== null && n !== null && n > toNumber(balance) ? `That account has only ${rs(balance)} in the books; this takes it below zero.` : undefined;
   const ready = !amountHelp && !day.error && lenderId > 0 && otherId > 0;
   const issue = p.issue && p.version ? { id: Number(p.issue), version: Number(p.version) } : null;
 
@@ -105,7 +105,7 @@ function Form({ p, d, cash }: { p: Params; d: OwnerLoans; cash: Cash }) {
         onChange={setLender}
         help={kind === 'repaid' && person ? `The business owes ${name} ${rs(person.owed)}` : undefined}
       />
-      <AmountField value={amount} onChange={setAmount} help={amount ? amountHelp : undefined} helpTone={amountHelp ? 'bad' : undefined} />
+      <AmountField value={amount} onChange={setAmount} help={amount ? (amountHelp ?? lowWarning) : undefined} helpTone={amountHelp ? 'bad' : lowWarning ? 'warn' : undefined} />
       <ChoiceChips
         label={kind === 'lent' ? 'Where the money went' : 'Paid back from'}
         items={whereItems}
