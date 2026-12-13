@@ -6,7 +6,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { applyOutcomes, getOwnerCouriers, type ApplyResult, type ProposedGroup } from '@/api/couriers';
 import { ApiError } from '@/api/client';
 import { count, time } from '@/lib/format';
-import { useStore } from '@/lib/stores';
 import { periodRange } from '@/features/couriers/Overview';
 import { CheckBox } from '@/features/couriers/ui';
 import { actionError, OUTCOME, OUTCOME_STATUS, outcomeNote, plural } from '@/features/couriers/util';
@@ -25,9 +24,9 @@ type Done = { applied: number; skipped: ApplyResult['skipped']; failed: { group:
 export default function ApplyOutcomesScreen() {
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
-  const [store] = useStore();
-  // the same answer the Overview's default period loads, so it usually comes from the cache
-  const q = useQuery({ queryKey: ['couriers', store, '30d'], queryFn: () => getOwnerCouriers({ ...periodRange('30d'), store }) });
+  // Every store's groups, whatever store is picked: applying a group closes its parcels in every store (growtize-node
+  // couriers/service.ts applyGroup has no store), so a one-store count would promise fewer than are applied.
+  const q = useQuery({ queryKey: ['couriers', null, '30d'], queryFn: () => getOwnerCouriers({ ...periodRange('30d'), store: null }) });
   const groups = useMemo(() => (q.data?.groups ?? []).filter((g) => g.parcels > 0), [q.data]);
   const [off, setOff] = useState<Record<string, boolean>>({});
   const [seeded, setSeeded] = useState(false);
@@ -72,7 +71,7 @@ export default function ApplyOutcomesScreen() {
   });
 
   const checked = q.data?.lastCheck?.at;
-  const sub = `What the couriers report${checked ? ` · checked ${time(checked)}` : ''}`;
+  const sub = `What the couriers report, all stores${checked ? ` · checked ${time(checked)}` : ''}`;
 
   if (done) {
     return (

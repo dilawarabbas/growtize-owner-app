@@ -95,13 +95,13 @@ function RealisedList({ p }: { p: Params }) {
       store: one(p.store),
       by: one(p.by),
       key: one(p.key),
-      outcome: one(p.outcome) === 'came_back' ? 'came_back' : one(p.outcome) === 'delivered' ? 'delivered' : undefined,
-      losing: one(p.losing) === '1' ? '1' : undefined,
+      // came back and losing are chips, not part of "All": opened from a loss row, All still shows the group's every order
+      outcome: one(p.outcome) === 'delivered' ? 'delivered' : undefined,
       sort: 'placed',
     }),
-    [p.from, p.to, p.store, p.by, p.key, p.outcome, p.losing],
+    [p.from, p.to, p.store, p.by, p.key, p.outcome],
   );
-  const [chip, setChip] = useState<ChipKey>('all');
+  const [chip, setChip] = useState<ChipKey>(one(p.losing) === '1' ? 'losing' : one(p.outcome) === 'came_back' ? 'came_back' : 'all');
   const withChip = (c: ChipKey): RealisedQuery => (c === 'came_back' ? { ...base, outcome: 'came_back' } : c === 'losing' ? { ...base, losing: '1' } : base);
 
   const list = useInfiniteQuery({

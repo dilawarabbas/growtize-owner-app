@@ -64,7 +64,7 @@ export type CompetitorRow = {
   };
 };
 
-/** Growtize's suggested price is under our own floor (it follows the market): the screens warn before it is used. */
+/** Growtize's suggested price is under the floor (the full cost); Growtize never suggests that now, so this is a guard. */
 export const suggestedBelowFloor = (a: { suggested: string | null; floor: string | null }) =>
   a.suggested !== null && a.floor !== null && toNumber(a.suggested) < toNumber(a.floor);
 
@@ -147,8 +147,10 @@ export const applyPriceBatch = (id: number, version: number) =>
 /* ---------- shared wording ---------- */
 
 export const FLAG_LABEL: Record<CompetitorFlag, string> = {
-  below_cost: 'Below our cost',
-  below_floor: 'Below our floor',
+  // below_floor: our price is under the floor, which is the full cost (growtize-node catalog/competitors.ts: a loss on
+  // every sale); below_cost: a competitor's cheapest is under our full cost (advice.belowOurCost)
+  below_cost: 'Competitor under our cost',
+  below_floor: 'Selling at a loss',
   above_market: 'Above the market',
   below_market: 'Room to raise',
   to_review: 'Matches to review',

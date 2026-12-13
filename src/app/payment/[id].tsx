@@ -7,7 +7,7 @@ import { getCourierPayment, markPaymentReceived, OVERDUE_DAYS, type CourierPayme
 import { ApiError } from '@/api/client';
 import { rs } from '@/lib/format';
 import { Field } from '@/features/couriers/ui';
-import { actionError, amountInput, daysBetween, decToPaisa, dmyToYmd, lateAfter, paisaToDec, paymentAmount, paymentLine, paymentPill, pkDay, plural, rsPaisa, toPaisa, ymdToDmy } from '@/features/couriers/util';
+import { actionError, amountInput, daysBetween, decToPaisa, dmyToYmd, lateAfter, paisaToDec, paymentAmount, paymentLine, paymentPill, payoutParcels, pkDay, plural, rsPaisa, toPaisa, ymdToDmy } from '@/features/couriers/util';
 import { AppBar, Button, Card, Chip, Divider, Empty, ErrorState, KV, ListRow, Loading, Pill, Row, Screen, Sheet, Stack } from '@/ui/components';
 import { Icon } from '@/ui/Icon';
 import { T } from '@/ui/Text';
@@ -144,18 +144,21 @@ function WorkedOut({ d }: { d: CourierPaymentDetail }) {
   );
 }
 
-/** The payment against the books (`expected`), and the orders' differences added up (`courierPaid − total`). */
+/**
+ * The payment against the books (`expected`), and the parcels' differences added up (`courierPaid − total`, per parcel:
+ * orders sharing a tracking number are one parcel). `total` is what the courier collects (the order less any part paid ahead).
+ */
 function AgainstBooks({ d }: { d: CourierPaymentDetail }) {
   let matching = 0;
   let noAmount = 0;
   const more = { n: 0, p: 0 };
   const less = { n: 0, p: 0 };
-  for (const o of d.orders) {
-    if (o.courierPaid === null) {
+  for (const g of payoutParcels(d.orders)) {
+    if (g.diff === null) {
       noAmount++;
       continue;
     }
-    const diff = decToPaisa(o.courierPaid) - decToPaisa(o.total);
+    const diff = g.diff;
     if (diff > 0) {
       more.n++;
       more.p += diff;
@@ -172,10 +175,10 @@ function AgainstBooks({ d }: { d: CourierPaymentDetail }) {
       <KV k="The books expect" v={d.expected === null ? 'Not known' : rs(d.expected)} bold />
       {gap ? <KV k={`${d.courier} says it paid`} v={`${rs(d.amount)} (${gap > 0 ? '+' : '−'}${rsPaisa(Math.abs(gap)).replace('Rs ', '')})`} vTone="warn" /> : null}
       {d.inBooks ? <KV k={`Already in the books${d.postedInto ? ` (${d.postedInto.name})` : ''}`} v={plural(d.inBooks, 'order')} /> : null}
-      {matching ? <KV k="Paid the order amount" v={plural(matching, 'order')} vTone="ok" /> : null}
-      {less.n ? <KV k="Paid less than the order (charges, GST)" v={`${less.n} · −${rsPaisa(less.p)}`} /> : null}
-      {more.n ? <KV k="Paid more than the order" v={`${more.n} · +${rsPaisa(more.p)}`} vTone="warn" /> : null}
-      {noAmount ? <KV k="No amount per order" v={plural(noAmount, 'order')} /> : null}
+      {matching ? <KV k="Paid what it collected" v={plural(matching, 'parcel')} vTone="ok" /> : null}
+      {less.n ? <KV k="Paid less than it collected (charges, GST)" v={`${plural(less.n, 'parcel')} · −${rsPaisa(less.p)}`} /> : null}
+      {more.n ? <KV k="Paid more than it collected" v={`${plural(more.n, 'parcel')} · +${rsPaisa(more.p)}`} vTone="warn" /> : null}
+      {noAmount ? <KV k="No amount per parcel" v={plural(noAmount, 'parcel')} /> : null}
       {blocked ? <KV k="Cannot be posted from here" v={plural(blocked, 'order')} vTone="warn" /> : null}
       {d.expected === null ? (
         <T v="xs" muted>{`${d.courier} does not say what it paid, so the amount that comes in is posted as it is.`}</T>
@@ -188,6 +191,8 @@ function AgainstBooks({ d }: { d: CourierPaymentDetail }) {
 
 function Orders({ d, all, showAll }: { d: CourierPaymentDetail; all: boolean; showAll: () => void }) {
   const lines = all ? d.orders : d.orders.slice(0, FIRST_ORDERS);
+  // a parcel's difference shows once, on its first order (Growtize repeats the parcel's amount on each of its orders)
+  const diffOn = new Map(payoutParcels(d.orders).map((g) => [g.orderIds[0]!, g]));
   return (
     <Card>
       <Row between>
@@ -196,8 +201,10 @@ function Orders({ d, all, showAll }: { d: CourierPaymentDetail; all: boolean; sh
       </Row>
       <View style={{ marginHorizontal: -16 }}>
         {lines.map((o, i) => {
-          const diff = o.courierPaid === null ? 0 : decToPaisa(o.courierPaid) - decToPaisa(o.total);
-          const amount = `${rs(o.total)}${diff ? ` · ${diff > 0 ? '+' : '−'}${rsPaisa(Math.abs(diff)).replace('Rs ', '')}` : ''}`;
+          const g = diffOn.get(o.orderId);
+          const diff = g?.diff ?? 0;
+          const shared = g && g.orderIds.length > 1 ? ` (parcel of ${g.orderIds.length})` : '';
+          const amount = `${rs(o.total)}${diff ? ` · ${diff > 0 ? '+' : '−'}${rsPaisa(Math.abs(diff)).replace('Rs ', '')}${shared}` : ''}`;
           const no = o.orderNo ?? `#${o.orderId}`;
           const sub = [o.tracking, o.inBooks ? 'in the books' : null].filter(Boolean).join(' · ');
           return (
