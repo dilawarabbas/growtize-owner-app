@@ -1,4 +1,4 @@
-import { ago, change, date, dateTime, parseAmount, pct, rs, rsShort, toNumber } from './format';
+import { ago, change, date, dateTime, hours, parseAmount, pct, rs, rsShort, toNumber } from './format';
 
 describe('money', () => {
   it('reads Growtize decimal text', () => {
@@ -49,5 +49,16 @@ describe('changes and percentages', () => {
   it('formats percentages', () => {
     expect(pct(86.24)).toBe('86.2%');
     expect(pct(null)).toBe('–');
+  });
+});
+
+describe('hours', () => {
+  it('shows whole hours without a decimal (Growtize sends whole hours)', () => {
+    expect(hours(3)).toBe('3 h');
+    expect(hours(0)).toBe('0 h');
+  });
+  it('keeps one decimal under 10 hours when there is one', () => {
+    expect(hours(2.5)).toBe('2.5 h');
+    expect(hours(12.4)).toBe('12 h');
   });
 });

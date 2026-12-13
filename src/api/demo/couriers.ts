@@ -420,6 +420,13 @@ function demoOrders(seed: number, n: number, paid: number | null, inBooks: numbe
     const last = out[out.length - 1]!;
     last.courierPaid = money(Number(last.courierPaid) + paid - sum);
   }
+  // two orders sent in one parcel: Growtize gives the whole parcel's amount on each of its orders
+  if (paid !== null && out.length >= 5) {
+    const a = out[3]!;
+    const b = out[4]!;
+    b.tracking = a.tracking;
+    a.courierPaid = b.courierPaid = money(Number(a.courierPaid) + Number(b.courierPaid));
+  }
   return out;
 }
 
@@ -449,7 +456,8 @@ function demoPayment(p: {
     ref: p.ref,
     label: p.ref ?? `paid ${dmy(issuedOn)}`,
     issuedOn,
-    parcels: p.orders,
+    // orders in one parcel count once (demoOrders puts two in one parcel when there are 5 or more)
+    parcels: new Set(orders.map((o) => o.tracking)).size,
     inBooks: orders.filter((o) => o.inBooks).length,
     amount: p.amount === null ? null : money(p.amount),
     collected: p.amount === null ? null : money(collected),

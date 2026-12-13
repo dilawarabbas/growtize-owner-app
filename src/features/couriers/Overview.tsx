@@ -3,7 +3,7 @@ import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { getAnalytics, getCourierLearning, getOwnerCouriers, type LearningCity, type OwnerCouriers, type ParcelBucket, type ParcelStatus } from '@/api/couriers';
-import { count, toNumber } from '@/lib/format';
+import { count, rsShort, toNumber } from '@/lib/format';
 import { storeName, useStore } from '@/lib/stores';
 import { Legend, StackedBar } from '@/ui/charts';
 import { Card, CardHead, Chip, ChipRow, ErrorState, Grid, Loading, Row, Screen, Stack, Tile } from '@/ui/components';
@@ -32,7 +32,6 @@ const monthName = (key: string) => MONTHS[Number(key.slice(5, 7)) - 1] ?? key;
 /** the month-by-month series colours, in order (Sonic, Leopards in the design) */
 const SERIES = [colors.accent, colors.viz.phone, colors.turmeric, colors.viz.agent];
 /** Rs 0.94 m, as the design's table shows owed COD */
-const rsM = (v: number) => `Rs ${(v / 1_000_000).toFixed(2)} m`;
 
 export function Overview({ header, openParcels }: { header: (sub: string) => ReactNode; openParcels: (s: ParcelStatus | null) => void }) {
   const [store] = useStore();
@@ -144,13 +143,13 @@ function Body({ d, prev, cities, openParcels }: { d: OwnerCouriers; prev: Parcel
             { value: t.lost, color: colors.bad },
             { value: t.cancelled, color: colors.line2 },
           ]}
-          label={`Parcels: delivered ${pctOf(t.delivered)}, returned ${pctOf(t.returned)}, unknown ${pctOf(t.unknown)}, lost ${pctOf(t.lost)}`}
+          label={`Parcels: delivered ${pctOf(t.delivered)}, returned ${pctOf(t.returned)}, still out or unknown ${pctOf(t.unknown)}, lost ${pctOf(t.lost)}`}
         />
         <Legend
           items={[
             { label: `Delivered ${count(t.delivered)}`, color: colors.accent },
             { label: `Returned ${count(t.returned)}`, color: colors.viz.returned },
-            { label: `Unknown ${count(t.unknown)}`, color: colors.viz.unknown },
+            { label: `Still out or unknown ${count(t.unknown)}`, color: colors.viz.unknown },
             { label: `Lost ${count(t.lost)}`, color: colors.bad },
             ...(t.cancelled ? [{ label: `Cancelled ${count(t.cancelled)}`, color: colors.line2 }] : []),
           ]}
@@ -169,7 +168,7 @@ function Body({ d, prev, cities, openParcels }: { d: OwnerCouriers; prev: Parcel
               c.deliveredPct !== null && c.deliveredPct === bestDelivered && d.analytics.companies.length > 1 ? { text: pctText(c.deliveredPct), tone: 'ok' } : pctText(c.deliveredPct),
               c.returnedPct !== null && c.returnedPct > 10 ? { text: pctText(c.returnedPct), tone: 'bad' } : pctText(c.returnedPct),
               c.medianDays === null ? '–' : c.medianDays.toFixed(1),
-              rsM(owedBy(c)),
+              rsShort(owedBy(c)),
             ])}
           />
         </Card>

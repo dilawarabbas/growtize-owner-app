@@ -182,6 +182,7 @@ function Channels({ s }: { s: SourcesReport }) {
   return (
     <Card>
       <T v="eyebrow">By channel</T>
+      <T v="xs" muted>Orders placed, cancelled ones included.</T>
       <StackedBar parts={parts.map((c) => ({ value: c.value, color: c.color }))} label={`Sales by channel: ${words}`} />
       <Legend items={parts.map((c) => ({ label: `${c.label} ${c.share}%`, color: c.color }))} />
     </Card>

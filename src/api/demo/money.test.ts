@@ -83,12 +83,12 @@ describe('Send money sample (demo mode only)', () => {
 
   it('books a payment made in the wallet once, and refuses anything else', () => {
     const before = demo.paymentsOut(1).toBook;
-    const v = demo.bookPayout('T90037', { accountId: 25, memo: null, key: 'book-key-1' });
-    expect(demo.bookPayout('T90037', { accountId: 25, memo: null, key: 'book-key-1' })).toEqual(v);
+    const v = demo.bookPayout(90037, { accountId: 25, memo: null, key: 'book-key-1' });
+    expect(demo.bookPayout(90037, { accountId: 25, memo: null, key: 'book-key-1' })).toEqual(v);
     expect(demo.paymentsOut(1).toBook).toBe(before - 1);
-    expect(() => demo.bookPayout('T90037', { accountId: 25, memo: null, key: 'book-key-2' })).toThrow(/Booked already/);
-    expect(() => demo.bookPayout('T88710', { accountId: 25, memo: null, key: 'book-key-3' })).toThrow();
-    expect(() => demo.bookPayout('nope', { accountId: 25, memo: null, key: 'book-key-4' })).toThrow(/not a payment out/);
+    expect(() => demo.bookPayout(90037, { accountId: 25, memo: null, key: 'book-key-2' })).toThrow(/Booked already/);
+    expect(() => demo.bookPayout(88710, { accountId: 25, memo: null, key: 'book-key-3' })).toThrow();
+    expect(() => demo.bookPayout(1, { accountId: 25, memo: null, key: 'book-key-4' })).toThrow(/not a payment out/);
   });
 });
 

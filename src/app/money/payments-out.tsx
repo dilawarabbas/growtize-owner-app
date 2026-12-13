@@ -12,7 +12,7 @@ import type { Tone } from '@/ui/theme';
 
 const STATE: Record<PayoutState, { text: string; tone: Tone }> = {
   booked: { text: 'Booked', tone: 'ok' },
-  to_book: { text: 'To book', tone: 'warn' },
+  to_book: { text: 'Not linked yet', tone: 'warn' },
   not_booked: { text: 'Not booked', tone: 'bad' },
   on_its_way: { text: 'On its way', tone: 'info' },
   failed: { text: 'Failed', tone: 'bad' },

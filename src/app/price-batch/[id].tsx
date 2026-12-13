@@ -122,7 +122,7 @@ export default function PriceBatchScreen() {
             <Grid cols={3}>
               <Stack gap={0}>
                 <T v="kpi">{avg === null ? '–' : signedPct(avg)}</T>
-                <T v="xs" muted>average price</T>
+                <T v="xs" muted>{b.lines.length < b.sizes ? `average price, first ${count(b.lines.length)} sizes` : 'average price'}</T>
               </Stack>
               <Stack gap={0}>
                 <T v="kpi" tone={margin === null ? undefined : toNumber(margin) >= 0 ? 'ok' : 'bad'}>{margin === null ? '–' : `${toNumber(margin) >= 0 ? '+' : ''}${rsShort(margin)}`}</T>

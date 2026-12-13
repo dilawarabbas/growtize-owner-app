@@ -1,8 +1,8 @@
 import { View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { getCancellations, getCourierScorecard, getFunnel, getReturns, getRunningLow, getSpeed, getStaff, type FunnelReport, type RunningLowList, type SpeedReport, type StaffPerformance } from '@/api/numbers';
+import { getCancellations, getCourierScorecard, getFunnel, getReturns, getRunningLow, getSpeed, getStaff, type FunnelReport, type FunnelStep, type RunningLowList, type SpeedReport, type StaffPerformance } from '@/api/numbers';
 import type { StoreId } from '@/lib/stores';
-import { count, hours, pct } from '@/lib/format';
+import { count, hours, pct, toNumber } from '@/lib/format';
 import { Bar, Card, Grid, Row, Tile } from '@/ui/components';
 import { T } from '@/ui/Text';
 import { colors } from '@/ui/theme';
@@ -43,9 +43,9 @@ export function Operations({ period, store }: Props) {
         <T v="eyebrow">Cancelled and returned</T>
         <Grid cols={2}>
           <Tile
-            label="Cancelled"
+            label="Stopped"
             value={cancels.data ? pct(cancels.data.stopped.share) : cancels.isError ? '–' : '…'}
-            sub={cancels.data?.byReason[0] ? `top: ${cancels.data.byReason[0].name.toLowerCase()}` : undefined}
+            sub={cancels.data?.byReason[0] ? `cancelled, fake, no answer… top: ${cancels.data.byReason[0].name.toLowerCase()}` : 'cancelled, fake, no answer…'}
           />
           <Tile
             label="Returned"
@@ -62,6 +62,16 @@ export function Operations({ period, store }: Props) {
   );
 }
 
+/** causes that are not a loss yet: the order is still moving or its money is still to come */
+const IN_PROGRESS = new Set(['open', 'on_hold', 'with_courier', 'unpaid']);
+
+/** the share of a step's orders that stopped there for good (cancelled, came back, lost…), leaving out those still in progress */
+export function lostShare(prev: FunnelStep): number {
+  if (!prev.orders) return 0;
+  const lost = prev.drops.filter((d) => !IN_PROGRESS.has(d.cause)).reduce((a, d) => a + d.orders, 0);
+  return lost / prev.orders;
+}
+
 function Funnel({ f }: { f: FunnelReport }) {
   const placed = f.steps[0]?.orders ?? f.placed;
   if (!placed) return null;
@@ -71,7 +81,8 @@ function Funnel({ f }: { f: FunnelReport }) {
       {f.steps.map((s, i) => {
         const before = i ? f.steps[i - 1]!.orders : s.orders;
         const drop = i && before ? (before - s.orders) / before : 0;
-        const big = drop > 0.08;
+        // red only when real losses are big; orders still with the courier or money still to come stay grey
+        const big = i > 0 && lostShare(f.steps[i - 1]!) > 0.08;
         return (
           <View key={s.key} style={{ gap: 3 }} accessible accessibilityLabel={`${s.name}: ${count(s.orders)} orders${i ? `, ${(drop * 100).toFixed(1)}% fewer than ${f.steps[i - 1]!.name.toLowerCase()}` : ''}`}>
             <Row between>
@@ -102,8 +113,8 @@ function Speed({ s, sp, deliverDays }: { s: StaffPerformance; sp?: SpeedReport; 
     <Card>
       <T v="eyebrow">Speed</T>
       <Grid cols={3}>
-        <Tile label="To verify" value={hours(verify)} sub="median" />
-        <Tile label="To pack" value={hours(packMin === null ? null : packMin / 60)} sub="median" />
+        <Tile label="To verify" value={hours(verify)} sub="typical" />
+        <Tile label="To pack" value={hours(packMin === null ? null : packMin / 60)} sub="typical" />
         <Tile label="To deliver" value={deliverDays === null ? '–' : `${deliverDays.toFixed(1)} d`} sub="median" />
       </Grid>
       {note ? <T v="xs" muted>{note}</T> : null}
@@ -129,6 +140,7 @@ function Packers({ s, period }: { s: StaffPerformance; period: Period }) {
 function Stock({ l }: { l: RunningLowList }) {
   const below = l.short.length + l.needsSupplier.length;
   if (!below) return null;
+  const onOrder = [...l.short, ...l.needsSupplier].filter((r) => toNumber(r.onOrder) > 0).length;
   const soon = [...l.short, ...l.needsSupplier].filter((r) => r.daysLeft !== null && r.daysLeft <= 7).sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0));
   return (
     <Card kind="amber">
@@ -136,6 +148,7 @@ function Stock({ l }: { l: RunningLowList }) {
       <T v="sm" color="#3D2A05">
         <T v="sm" b color="#3D2A05">{count(below)}</T>
         {below === 1 ? ' item below minimum' : ' items below minimum'}
+        {onOrder ? ` (${count(onOrder)} already on order)` : ''}
         {soon.length ? (
           <>
             {' · '}

@@ -152,7 +152,8 @@ function SettleForm({ due, payFrom, balances, onClose, onDone }: { due: Due; pay
   const left = toNumber(due.left);
   const tooEarly = due.date !== null && day.ymd !== null && day.ymd < due.date;
   const amountHelp = n <= 0 ? 'Enter the amount.' : n > left ? `Only ${rs(left)} is left.` : n < left ? 'Less than what is left settles part of it; the rest stays due.' : undefined;
-  const ready = n > 0 && n <= left && (bal?.enough ?? true) && !day.error && !tooEarly && account > 0;
+  // Growtize accepts a payment above the book balance: the help line warns, it does not block
+  const ready = n > 0 && n <= left && !day.error && !tooEarly && account > 0;
   const save = useMutation({ mutationFn: () => payDue(due.id, { amount: n.toFixed(2), accountId: account, date: day.ymd!, note: note.trim(), version: due.version, key }), onSuccess: onDone });
 
   if (save.isSuccess) {
@@ -177,8 +178,8 @@ function SettleForm({ due, payFrom, balances, onClose, onDone }: { due: Due; pay
         items={payFrom.map((a) => ({ key: a.id, label: a.name }))}
         value={account}
         onChange={setAccount}
-        help={acc && bal ? (bal.enough ? `${acc.name}: ${rs(balance)} now, ${rs(bal.after)} after` : `${acc.name} has only ${rs(balance)}`) : undefined}
-        helpTone={bal && !bal.enough ? 'bad' : undefined}
+        help={acc && bal ? (bal.enough ? `${acc.name}: ${rs(balance)} now, ${rs(bal.after)} after` : `${acc.name} has only ${rs(balance)} in the books; this takes it below zero`) : undefined}
+        helpTone={bal && !bal.enough ? 'warn' : undefined}
       />
       <Row gap={10} top>
         <DayField day={day} style={{ flex: 1 }} />

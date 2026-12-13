@@ -192,6 +192,8 @@ export function brief(day?: string): Brief {
     belowZero: { items: 2, names: ['Kalonji Oil 100 ml', 'Rose Water 250 ml'] },
     lowStock: 6,
     failedMessages: 3,
+    failedDeliveries: { n: 4, notCalled: 1 },
+    emailsWaiting: { n: 2, targetHours: 4, oldestHours: 7, byAddress: [{ address: "care@", n: 2 }] },
     monthClose: ['October 2026 has 2 draft journal entries.'],
     approvals: 7,
     courierPayments: { expected: 2, amount: '618650.00', oldest: '2026-11-22', overdue: 1, disputed: 0 },

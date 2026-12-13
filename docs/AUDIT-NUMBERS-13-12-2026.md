@@ -91,3 +91,23 @@ Fixed, with tests where there is logic: AP1–AP5, AP7, AP8 and the AP9 footnote
 Not done yet: AP6 (campaign detail view, optional), TD5 failed deliveries and e-mails on the Brief, TD6, NU3, NU5, NU6, NU7, CO5, CO6, MK3, MO4 (meters: needs `refId`), MO6, the rest of AP9. None of these shows a wrong amount; they are wording, colour or a missing line.
 
 Checked on a Pixel 8 in demo mode (nothing sent to live Growtize): Today, Approvals (campaign card and its approve sheet, approved in demo), Money › Cash position, I paid something › Product purchases, Market, Numbers › Sales Today and Numbers › Cash.
+
+## 5. Status after the remaining items (branch fix/audit-remaining)
+
+Fixed, with tests where there is logic:
+
+- **AP6**: the approve sheet for a campaign reads `GET /marketing/:store/campaigns/:id` (§9.2) and shows subject, preview line, template, audience and anything that stops it.
+- **AP9**: a stock card with 0 reads "value not set" (Growtize sends 0 for "only to investigate" too); a price batch's average says "first N sizes" when the lines loaded are fewer than the batch. The footnote stays: every decision goes through `/owner/inbox/decide`, which always asks for a fingerprint.
+- **TD5**: the Brief lists failed deliveries to call and customer e-mails waiting past the reply target (`failedDeliveries`, `emailsWaiting` from the owner summary).
+- **TD6**: whole hours show as "3 h", Today's courier rates as whole percentages (Growtize sends whole numbers); demo has 24 hours and whole numbers.
+- **NU3**: the finished-orders note names payment fees and points, says how many orders are left out for a missing cost, and warns when no shipment cost is set.
+- **NU5**: the funnel turns red only on real losses (cancelled, came back, lost…); orders still being worked, with the courier or not paid out yet stay grey.
+- **NU6**: "Stopped" (cancelled, fake, no answer…), "typical" for the averaged medians, "Cost per parcel back" (returned or lost), channel mix says cancelled orders are included, stock card says how many are already on order.
+- **NU7**: profit types carry `paymentFees`, `withholding`, `pointsCost`; `paymentFeesKept: true`; demo funnel has drop causes.
+- **CO5**: Today says "N payments expected" (Payments' "To confirm" is expected + disputed); Payments says how many gave no amount; the parcel list covers the same 90 days as the "With the courier now" counts.
+- **CO6**: "Still out or unknown" in the outcome legend; COD owed by courier in short rupees, not "Rs 0.00 m"; demo has a part-paid order (OK-20431) and a shared parcel.
+- **MK3**: each offer the lowest and median leave out says why (Growtize's rule: in stock, known pack in our unit, the basis's matches, one size per shop); a note when the figures rest on matches nobody has checked.
+- **MO4**: I paid something lists meters (`refs`, migration 545) under "Which meter?", with each meter's usual amount and description, and sends `refId`; account descriptions show too.
+- **MO6**: an amount above the book balance warns instead of blocking (Growtize accepts it) in I paid something, expenses, advances, dues and loans; the wallet badge reads "Not linked yet"; supplier-bill and salary help text says where they are paid; payout ids typed as numbers.
+
+Checked on the Pixel 8 in demo mode (nothing sent to live Growtize): Today, Brief, Numbers (Sales, Profit, Operations), Couriers (Overview, Payments, a payment's orders), the part-paid order, Market size, I paid something (Electricity meters, low-balance warning) and the campaign approve sheet (closed without approving).

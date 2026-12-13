@@ -95,6 +95,15 @@ function ByMonth({ d }: { d: ProfitAndLoss }) {
   );
 }
 
+/** what the per-order figure takes off, which orders are not in it, and whether courier estimates have a shipment cost */
+export function earnedNote(d: RealisedSummary): string {
+  const parts = [`${count(d.total.orders)} finished orders`];
+  if (d.left.missingCost) parts.push(`${count(d.left.missingCost)} left out: a product has no cost`);
+  if (d.left.notFinished) parts.push(`${count(d.left.notFinished)} still on the way are not counted`);
+  const ship = d.shipmentCostSet ? '' : ' No shipment cost is set in Settings › Costing, so courier charges the courier has not reported count as Rs 0.';
+  return `After goods, packing, courier, returns, refunds, payment fees and points. ${parts.join('; ')}.${ship}`;
+}
+
 function Earned({ d }: { d: RealisedSummary }) {
   const t = d.total;
   const perReturn = t.cameBack ? toNumber(t.returnCost) / t.cameBack : null;
@@ -103,11 +112,9 @@ function Earned({ d }: { d: RealisedSummary }) {
       <T v="eyebrow">What finished orders really earned</T>
       <Grid cols={2}>
         <Tile label="Per finished order" value={t.perOrder === null ? '–' : rs(t.perOrder)} />
-        <Tile label="Cost per return" value={perReturn === null ? '–' : rs(-perReturn)} />
+        <Tile label="Cost per parcel back" value={perReturn === null ? '–' : rs(-perReturn)} />
       </Grid>
-      <T v="xs" muted>
-        {`After goods, packing, courier, returns and refunds. ${count(t.orders)} finished orders${d.left.notFinished ? `; ${count(d.left.notFinished)} still on the way are not counted` : ''}.`}
-      </T>
+      <T v="xs" muted>{earnedNote(d)}</T>
     </Card>
   );
 }

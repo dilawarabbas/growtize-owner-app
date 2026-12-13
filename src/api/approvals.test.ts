@@ -39,6 +39,9 @@ describe('approvals calls', () => {
   it('shows each kind’s amount as §2 defines it', () => {
     expect(inboxAmount({ kind: 'points', amount: '750', unit: 'points' })).toBe('750 pts');
     expect(inboxAmount({ kind: 'discount', amount: '800.00', unit: 'rupees' })).toMatch(/800 off$/);
+    // 0 on a stock card may mean "only to investigate": no firm Rs 0
+    expect(inboxAmount({ kind: 'stock', amount: '0.00', unit: 'rupees' })).toBe('value not set');
+    expect(inboxAmount({ kind: 'stock', amount: '-1200.00', unit: 'rupees' })).toMatch(/1,200/);
     expect(inboxAmount({ kind: 'stock', amount: '-6820.00', unit: 'rupees' })).toMatch(/^−Rs/);
     expect(inboxAmount({ kind: 'price', amount: '38000.00', unit: 'rupees' })).toMatch(/^\+Rs.*\/mo$/);
   });

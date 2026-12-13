@@ -99,7 +99,7 @@ export function ago(iso: string | null | undefined, now: Date = new Date()): str
 
 export function hours(h: number | null | undefined): string {
   if (h === null || h === undefined) return '–';
-  return `${h < 10 ? h.toFixed(1) : Math.round(h)} h`;
+  return `${h < 10 && !Number.isInteger(h) ? h.toFixed(1) : Math.round(h)} h`;
 }
 
 /** Digits only, for amounts typed by the owner ("486,200" → 486200). */
