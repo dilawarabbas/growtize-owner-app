@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Linking, Pressable, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { getCourierEvents, getOrder, paymentLabel, stateLabel, stateTone, type OrderPage, type OrderState } from '@/api/orders';
+import { getCourierEvents, getOrder, paymentLabel, stateLabel, stateTone, type OrderPage } from '@/api/orders';
+import { progress } from '@/features/orders/progress';
 import { date, dateTime, rs, toNumber } from '@/lib/format';
 import { storeName } from '@/lib/stores';
 import { AppBar, Card, Divider, ErrorState, KV, Loading, Pill, Row, Screen, Stack } from '@/ui/components';
@@ -15,22 +16,6 @@ const shortWhen = (iso: string) => {
   const s = dateTime(iso);
   return s === '–' ? s : `${s.slice(0, 5)} ${s.slice(11)}`;
 };
-
-const VERIFIED: OrderState[] = ['procurement', 'production', 'to_pack'];
-const PACKED: OrderState[] = ['to_book', 'manual_booking'];
-
-/** Placed → Verified → Packed → Shipped → how it ended; how far it got and whether it ended badly. */
-function progress(o: OrderPage): { labels: string[]; reached: number; bad: boolean } {
-  const s = o.state === 'on_hold' && o.heldFrom ? o.heldFrom : o.state;
-  if (s === 'cancelled' || s === 'fake' || s === 'blacklisted') return { labels: ['Placed', stateLabel(s)], reached: 1, bad: true };
-  const flow = ['Placed', 'Verified', 'Packed', 'Shipped'];
-  if (s === 'completed' || s === 'completed_legacy') return { labels: [...flow, 'Delivered'], reached: 4, bad: false };
-  if (s === 'closed_legacy') return { labels: [...flow, 'Closed'], reached: 4, bad: false };
-  if (s === 'returned' || s === 'refund') return { labels: [...flow, 'Returned'], reached: 4, bad: true };
-  if (s === 'lost') return { labels: [...flow, 'Lost'], reached: 4, bad: true };
-  const reached = s === 'in_transit' ? 3 : PACKED.includes(s) ? 2 : VERIFIED.includes(s) ? 1 : 0;
-  return { labels: [...flow, 'Delivered'], reached, bad: false };
-}
 
 /** WhatsApp wants the number in international form: 03xx… → 923xx… */
 function waNumber(phone: string): string {
@@ -140,6 +125,12 @@ function OrderBody({ o, events, eventsFailed }: { o: OrderPage; events: { status
         <KV k="Delivery" v={rs(o.totals.shipping)} />
         {discount ? <KV k="Discount" v={`−${rs(discount)}`} /> : null}
         <KV k="Total" v={rs(o.totals.total)} bold />
+        {toNumber(o.paidAhead) > 0 ? (
+          <>
+            <KV k="Paid ahead" v={rs(o.paidAhead)} />
+            {o.paymentMethod === 'cod' ? <KV k="Courier collects" v={rs(toNumber(o.totals.total) - toNumber(o.paidAhead))} bold /> : null}
+          </>
+        ) : null}
         <KV k="Payment" v={`${paymentLabel(o.paymentMethod)} · ${o.paid ? 'confirmed' : o.paymentMethod === 'cod' ? 'on delivery' : 'not confirmed yet'}`} />
       </Card>
 
