@@ -75,13 +75,24 @@ function qs(q?: Query): string {
 }
 
 async function toError(res: Response): Promise<ApiError> {
-  let body: { code?: string; title?: string; detail?: string; fields?: Record<string, unknown> } = {};
+  let body: { code?: string; title?: string; detail?: string; fields?: Record<string, unknown>; reference?: string } = {};
   try {
     body = (await res.json()) as typeof body;
   } catch {
     /* not JSON */
   }
-  return new ApiError(res.status, body.code ?? `HTTP_${res.status}`, body.detail ?? body.title ?? 'Something went wrong.', body.fields);
+  let message = body.detail ?? body.title ?? 'Something went wrong.';
+  // a server fault carries the request id as `reference`: show it, so a screenshot can be found in Growtize's log
+  if (body.reference) {
+    message = body.title ?? 'Something went wrong.';
+    if (!message.includes(body.reference)) message += ` (reference ${body.reference})`;
+  }
+  return new ApiError(res.status, body.code ?? `HTTP_${res.status}`, message, body.fields);
+}
+
+/** X-Request-Id for one call (Growtize keeps 8–64 of A–Z a–z 0–9 . _ -); for tracing only, not a secret. */
+function requestId(): string {
+  return 'p-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -97,8 +108,10 @@ export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DEL
   const url = API_BASE + path + qs(opts.query);
   /** the access token the last send carried */
   let sentWith: string | null = null;
+  // one id per call: a retry after a refresh or the fingerprint keeps it, so the log shows them together
+  const id = requestId();
   const send = async (): Promise<Response> => {
-    const headers: Record<string, string> = { Accept: 'application/json' };
+    const headers: Record<string, string> = { Accept: 'application/json', 'X-Request-Id': id };
     // multipart (a file with the call): fetch sets the boundary itself
     const form = typeof FormData !== 'undefined' && opts.body instanceof FormData;
     if (opts.body !== undefined && !form) headers['Content-Type'] = 'application/json';
