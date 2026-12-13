@@ -93,7 +93,7 @@ function BriefBody({ b }: { b: Brief }) {
           <Tile label="Received from couriers" value={rs(b.collected.amount)} sub={plural(b.collected.orders, 'order')} />
         </Grid>
         {b.approvalsDecided ? (
-          <T v="sm" muted>{`You approved ${count(b.approvalsDecided.approved)} · rejected ${count(b.approvalsDecided.rejected)}`}</T>
+          <T v="sm" muted>{`Requests approved ${count(b.approvalsDecided.approved)} · rejected ${count(b.approvalsDecided.rejected)} (by anyone)`}</T>
         ) : null}
       </Card>
 
@@ -142,7 +142,7 @@ function BriefBody({ b }: { b: Brief }) {
       )}
 
       <Row gap={8}>
-        <Button flex={1} title={waiting === 1 ? '1 approval waiting' : waiting ? `${waiting} approvals waiting` : 'Approvals'} onPress={() => router.push('/(tabs)/approvals')} />
+        <Button flex={1} title={waiting === 1 ? '1 request waiting' : waiting ? `${waiting} requests waiting` : 'Approvals'} onPress={() => router.push('/(tabs)/approvals')} />
         <Button flex={1} title="Full numbers" kind="secondary" onPress={() => router.push('/(tabs)/numbers')} />
       </Row>
     </>

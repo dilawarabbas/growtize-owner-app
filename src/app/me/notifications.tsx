@@ -87,7 +87,7 @@ export default function NotificationsScreen() {
               <SwitchRow first title="Push on your phones" sub={pushProblem ? 'Saved for when Growtize can send push' : 'Every alert you switch on'} value={s.push} onChange={(push) => set({ push })} disabled={save.isPending} />
               <SwitchRow
                 title="WhatsApp to your number"
-                sub={s.whatsappNumber ? `Red alerts only, to ${showMobile(s.whatsappNumber)}` : 'Red alerts only. Add your number below first.'}
+                sub={`Not sent at the moment: Growtize has WhatsApp alerts off. ${s.whatsappNumber ? `Red alerts only, to ${showMobile(s.whatsappNumber)}, once it is back.` : 'Red alerts only. Add your number below first.'}`}
                 value={s.whatsapp}
                 onChange={(whatsapp) => set({ whatsapp })}
                 disabled={save.isPending || (!s.whatsappNumber && !s.whatsapp)}

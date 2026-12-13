@@ -65,7 +65,7 @@ export function periodOf(key: PeriodKey, today: string = pkToday()): Period {
   let p: Omit<Period, 'days'>;
   switch (key) {
     case 'today':
-      p = { ...base, from: today, to: today, prevFrom: addDays(today, -7), prevTo: addDays(today, -7), label: 'today', nowName: 'Today', prevName: 'Same day last week', vs: 'vs same day last week' };
+      p = { ...base, from: today, to: today, prevFrom: addDays(today, -7), prevTo: addDays(today, -7), label: 'today', nowName: 'Today', prevName: 'last week, whole day', vs: 'vs same day last week' };
       break;
     case '7d':
       p = { ...base, from: addDays(today, -6), to: today, prevFrom: addDays(today, -13), prevTo: addDays(today, -7), label: 'last 7 days', nowName: 'Last 7 days', prevName: '7 days before', vs: 'vs the 7 days before' };
