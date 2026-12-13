@@ -710,7 +710,7 @@ export function bookPayout(txnId: string, b: BookPayoutBody): { voucherId: numbe
 /** Growtize's 15 "What for?" items (migration 533), with sample accounts; ids 300+ are expense accounts. */
 const payCats: PayCategory[] = [
   { id: 1, label: 'Supplier bill', kind: 'supplier_bill', noun: null, accounts: [] },
-  { id: 2, label: 'Product purchases', kind: 'expense', noun: null, accounts: [{ id: 301, name: 'Product purchases', usual: '42000.00' }] },
+  { id: 2, label: 'Product purchases', kind: 'expense', noun: null, paysBills: true, accounts: [{ id: 301, name: 'Product purchases', usual: '42000.00' }] },
   { id: 3, label: 'Courier and delivery', kind: 'expense', noun: 'courier', accounts: [{ id: 302, name: 'Courier charges', usual: '96400.00' }, { id: 303, name: 'Courier charges – Rider', usual: '2500.00' }] },
   { id: 4, label: 'Fuel', kind: 'expense', noun: null, accounts: [{ id: 304, name: 'Fuel and travel', usual: '3500.00' }] },
   { id: 5, label: 'Salary or advance', kind: 'salary', noun: null, accounts: [] },
@@ -735,7 +735,12 @@ const otherAccounts: IdName[] = [
 const PAY_STORES: IdName[] = Object.entries(STORES).map(([id, name]) => ({ id: Number(id), name }));
 let nextChoice = 340;
 
-export const payForm = (): PayForm => ({ categories: structuredClone(payCats), payFrom: payFrom(), stores: PAY_STORES, otherAccounts: structuredClone(otherAccounts), waitsForOwner: false });
+const unpaidBills = [
+  { id: 412, code: 'BILL-412', supplier: 'Hamdard Glass', billDate: '2026-12-02', supplierRef: 'HG-8812', total: '64000.00', paid: '20000.00', left: '44000.00' },
+  { id: 418, code: 'BILL-418', supplier: 'Shan Packaging', billDate: '2026-12-09', supplierRef: null, total: '18500.00', paid: '0.00', left: '18500.00' },
+];
+
+export const payForm = (): PayForm => ({ categories: structuredClone(payCats), payFrom: payFrom(), stores: PAY_STORES, otherAccounts: structuredClone(otherAccounts), unpaidBills: structuredClone(unpaidBills), waitsForOwner: false });
 
 export function addPayChoice(categoryId: number, name: string): IdName {
   const c = payCats.find((x) => x.id === categoryId);

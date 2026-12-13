@@ -165,8 +165,11 @@ const PAY = '/money/pay';
 export type PayKind = 'expense' | 'supplier_bill' | 'salary' | 'other';
 /** `usual`: the last amount paid to the account. */
 export type PayChoice = { id: number; name: string; usual: string | null };
-export type PayCategory = { id: number; label: string; kind: PayKind; noun: string | null; accounts: PayChoice[] };
-export type PayForm = { categories: PayCategory[]; payFrom: IdName[]; stores: IdName[]; otherAccounts: IdName[]; waitsForOwner: boolean };
+/** `paysBills` (migration 541, Purchasing): this system's bills are paid on the website; `unpaidBills` lists them. */
+export type PayCategory = { id: number; label: string; kind: PayKind; noun: string | null; paysBills?: boolean; accounts: PayChoice[] };
+/** A bill still to pay (growtize-node money/pay.ts UnpaidBill): `left` = total − paid. */
+export type UnpaidBill = { id: number; code: string; supplier: string; billDate: string; supplierRef: string | null; total: string; paid: string; left: string };
+export type PayForm = { categories: PayCategory[]; payFrom: IdName[]; stores: IdName[]; otherAccounts: IdName[]; unpaidBills?: UnpaidBill[]; waitsForOwner: boolean };
 
 /** "Internet – StormFiber" under its category reads "StormFiber". */
 export const choiceName = (name: string) => name.replace(/^.* – /, '');
