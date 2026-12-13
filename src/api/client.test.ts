@@ -175,4 +175,28 @@ describe('the API client', () => {
     await api.post('/auth/device/sign-in', { username: 'u', password: 'p' }, { auth: false });
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBeUndefined();
   });
+  it('sends its own request id, Growtize-safe, new for each call and the same on a retry', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(200, {}))
+      .mockResolvedValueOnce(json(403, { code: 'FINGERPRINT_NEEDED' }))
+      .mockResolvedValueOnce(json(200, {}));
+    await api.get('/owner/today');
+    await api.post('/owner/money/send', { amount: 1 });
+    const ids = fetchMock.mock.calls.map(([, init]) => init.headers['X-Request-Id'] as string);
+    ids.forEach((id) => expect(id).toMatch(/^[A-Za-z0-9._-]{8,64}$/));
+    expect(ids[0]).not.toBe(ids[1]);
+    expect(ids[2]).toBe(ids[1]);
+  });
+
+  it('shows the server-error title with its reference, even when there is a detail', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json(500, { code: 'INTERNAL', title: 'Something went wrong. It has been logged (reference p-1a2b3c4d).', detail: 'x', reference: 'p-1a2b3c4d' }),
+    );
+    await expect(api.get('/owner/today')).rejects.toMatchObject({ status: 500, message: 'Something went wrong. It has been logged (reference p-1a2b3c4d).' });
+  });
+
+  it('adds the reference when a 500 has none in its title', async () => {
+    fetchMock.mockResolvedValueOnce(json(500, { code: 'INTERNAL', reference: 'p-9z8y7x6w' }));
+    await expect(api.get('/owner/today')).rejects.toMatchObject({ message: 'Something went wrong. (reference p-9z8y7x6w)' });
+  });
 });
