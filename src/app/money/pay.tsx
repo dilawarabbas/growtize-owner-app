@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable } from 'react-native';
 import { router } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { addPayChoice, choiceName, getCash, getPayForm, recordPayment, type Cash, type PayCategory, type PayForm, type ReceiptFile } from '@/api/money';
+import { addPayChoice, choiceName, getCash, getPayForm, recordPayment, type Cash, type PayCategory, type PayForm, type ReceiptFile, type UnpaidBill } from '@/api/money';
 import { rs, toNumber } from '@/lib/format';
 import { Field } from '@/features/couriers/ui';
 import { pkDay, ymdToDmy } from '@/features/couriers/util';
@@ -87,6 +87,7 @@ function Form({ d, cash }: { d: PayForm; cash: Cash | undefined }) {
   return (
     <Stack gap={16}>
       <ChoiceChips label="1. What was it for?" items={d.categories.map((c) => ({ key: c.id, label: c.label }))} value={catId || null} onChange={pickCat} />
+      {cat?.paysBills && d.unpaidBills?.length ? <UnpaidBills bills={d.unpaidBills} /> : null}
       {cat ? <WhichOne cat={cat} d={d} picked={accountId} onPick={pickChoice} /> : null}
 
       {!cat || recordsHere ? (
@@ -120,6 +121,21 @@ function Form({ d, cash }: { d: PayForm; cash: Cash | undefined }) {
         </>
       ) : null}
     </Stack>
+  );
+}
+
+/** Purchasing with bills still open: they are paid on the website, so the bill is marked paid; here only a purchase with no bill. */
+function UnpaidBills({ bills }: { bills: UnpaidBill[] }) {
+  const left = bills.reduce((a, b) => a + toNumber(b.left), 0);
+  return (
+    <Card kind="amber" tight>
+      <T v="sm" b color="#3D2A05">{`${bills.length === 1 ? '1 supplier bill is' : `${bills.length} supplier bills are`} still to pay · ${rs(left)}`}</T>
+      {bills.slice(0, 5).map((b) => (
+        <T key={b.id} v="xs" color="#3D2A05">{`${b.code} · ${b.supplier} · ${rs(b.left)} left`}</T>
+      ))}
+      {bills.length > 5 ? <T v="xs" color="#3D2A05">{`and ${bills.length - 5} more`}</T> : null}
+      <T v="xs" color="#3D2A05">Paying one of these? Pay it in the portal (Purchasing › Bills) so the bill is marked paid. Record here only a purchase with no bill.</T>
+    </Card>
   );
 }
 

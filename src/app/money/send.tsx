@@ -222,7 +222,7 @@ function SendForm({ d, pinState, onSent, onChangePin }: { d: Beneficiaries; pinS
         </Card>
       ) : null}
       {needsAccount ? (
-        <ChoiceChips label="Book it to" items={d.bookTo.map((a) => ({ key: a.id, label: a.name }))} value={bookTo} onChange={setBookTo} help={bookTo === null ? 'The account this payment is for, e.g. the supplier it pays.' : undefined} />
+        <ChoiceChips label="Book it to" items={d.bookTo.map((a) => ({ key: a.id, label: a.name }))} value={bookTo} onChange={setBookTo} help={bookTo === null ? 'The account this payment is for. Paying a vendor’s bills? Pay them in the portal, so the bills are marked paid.' : undefined} />
       ) : who ? (
         <T v="xs" muted>To your own bank: booked from the wallet Statement as a transfer to yourself.</T>
       ) : null}

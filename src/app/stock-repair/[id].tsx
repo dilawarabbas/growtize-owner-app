@@ -114,6 +114,8 @@ export default function StockRepairScreen() {
 
   const ev = r ? evidenceLines(r.evidence) : null;
   const loss = r ? toNumber(r.valueChange) < 0 : false;
+  // a quantity fix adds or removes by the quantities, not the value's sign (a negative stock raised to 0 adds stock but its value can still go down)
+  const removes = r?.action === 'set_qty' && r.proposedQty !== null ? toNumber(r.proposedQty) < toNumber(r.currentQty) : loss;
 
   return (
     <Screen header={<AppBar title="Stock repair" sub={r ? `${r.name} · proposed ${ago(r.foundAt)}` : undefined} />} onRefresh={() => q.refetch()}>
@@ -151,13 +153,13 @@ export default function StockRepairScreen() {
             )}
             {r.valueChange !== null ? (
               <KV
-                k={r.action === 'set_qty' && r.currentCost !== null ? `Value at cost (${unitCost(r.currentCost)} ${r.unit === 'pc' ? 'each' : `a ${r.unit}`})` : 'Stock value moves by'}
+                k="Stock value moves by"
                 v={signedRs(r.valueChange)}
                 vTone={loss ? 'bad' : 'ok'}
               />
             ) : null}
             <KV k="Stock value now" v={rs(r.valueBefore)} />
-            <KV k="Booked as" v={r.action === 'set_qty' ? (loss ? 'Stock adjustment (remove)' : 'Stock adjustment (add)') : r.action === 'set_cost' ? 'The item’s cost per unit' : 'Nothing yet'} />
+            <KV k="Booked as" v={r.action === 'set_qty' ? (removes ? 'Stock adjustment (remove)' : 'Stock adjustment (add)') : r.action === 'set_cost' ? 'The item’s cost per unit' : 'Nothing yet'} />
           </Card>
 
           <Card>

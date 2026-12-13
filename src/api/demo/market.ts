@@ -34,7 +34,7 @@ type Def = {
 
 const DEFS: Def[] = [
   {
-    id: 101, product: 'Kalonji Oil', size: '100 ml', qty: 100, unit: 'ml', flags: ['above_market', 'to_review'], price: 690, costs: [310, 45, 62], floor: 563, lowest: 625, median: 650, suggested: 649, beat: 619, sold: 1612, stake: 1_110_000,
+    id: 101, product: 'Kalonji Oil', size: '100 ml', qty: 100, unit: 'ml', flags: ['above_market', 'to_review'], price: 690, costs: [310, 45, 62], floor: 417, lowest: 625, median: 650, suggested: 649, beat: 619, sold: 1612, stake: 1_110_000,
     offers: [
       { competitor: 'Competitor A', price: 650, qty: 100, state: 'confirmed', seen: todayAt(6, 2) },
       { competitor: 'Competitor B', price: 1250, qty: 200, state: 'confirmed', seen: new Date(Date.now() - 26 * HOUR).toISOString() },
@@ -42,7 +42,7 @@ const DEFS: Def[] = [
     ],
   },
   {
-    id: 102, product: 'Honey', size: '500 g', qty: 500, unit: 'g', flags: ['above_market'], price: 1350, costs: [820, 90, 96], floor: 1358, lowest: 1190, median: 1280, suggested: 1290, beat: 1189, sold: 804, stake: 1_080_000,
+    id: 102, product: 'Honey', size: '500 g', qty: 500, unit: 'g', flags: ['above_market'], price: 1350, costs: [820, 90, 96], floor: 1006, lowest: 1190, median: 1280, suggested: 1290, beat: 1189, sold: 804, stake: 1_080_000,
     offers: [
       { competitor: 'Competitor A', price: 1280, qty: 500, state: 'confirmed', seen: todayAt(6, 2) },
       { competitor: 'Competitor D', price: 1190, qty: 500, state: 'confirmed', seen: todayAt(6, 11) },
@@ -50,7 +50,7 @@ const DEFS: Def[] = [
     ],
   },
   {
-    id: 103, product: 'Moringa Powder', size: '200 g', qty: 200, unit: 'g', flags: ['below_market'], price: 520, costs: [250, 60, 48], floor: 483, lowest: 560, median: 640, suggested: 590, beat: 559, sold: 1095, stake: 570_000,
+    id: 103, product: 'Moringa Powder', size: '200 g', qty: 200, unit: 'g', flags: ['below_market'], price: 520, costs: [250, 60, 48], floor: 358, lowest: 560, median: 640, suggested: 590, beat: 559, sold: 1095, stake: 570_000,
     offers: [
       { competitor: 'Competitor A', price: 560, qty: 200, state: 'confirmed', seen: todayAt(6, 2) },
       { competitor: 'Competitor C', price: 720, qty: 200, state: 'confirmed', seen: todayAt(6, 9) },
@@ -64,7 +64,7 @@ const DEFS: Def[] = [
     ],
   },
   {
-    id: 105, product: 'Olive Oil', size: '250 ml', qty: 250, unit: 'ml', flags: ['below_floor'], price: 1050, costs: [640, 70, 105], floor: 1100, lowest: 990, median: 1120, suggested: 1140, beat: 1100, sold: 190, stake: 210_000,
+    id: 105, product: 'Olive Oil', size: '250 ml', qty: 250, unit: 'ml', flags: ['below_floor'], price: 790, costs: [640, 70, 105], floor: 815, lowest: 990, median: 1120, suggested: 1140, beat: 1100, sold: 190, stake: 210_000,
     offers: [
       { competitor: 'Competitor A', price: 990, qty: 250, state: 'confirmed', seen: todayAt(6, 2) },
       { competitor: 'Competitor C', price: 2500, qty: 500, state: 'confirmed', seen: todayAt(6, 9) },

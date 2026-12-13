@@ -458,6 +458,25 @@ export function demoCashForecast(): CashForecast {
     why: 'due by the supplier’s payment terms',
     link: {},
   });
+  const inLine = (day: string, kind: 'courier_payment' | 'cod_owed' | 'in_transit', what: string, amount: number, orders: number) => ({
+    ...outLine(day, what, amount),
+    kind,
+    direction: 'in' as const,
+    orders,
+    expected: kind !== 'courier_payment',
+    sureness: kind === 'in_transit' ? ('less_sure' as const) : ('likely' as const),
+    why: 'by the courier’s usual days',
+  });
+  // the in lines add up to the day's in (the forecast's own lines), so Numbers › Cash › Coming in matches the chart
+  const ins: Record<number, ReturnType<typeof inLine>[]> = {
+    0: [inLine(days[0]!, 'courier_payment', 'Sonic: payout 88213', 90_000, 64)],
+    1: [inLine(days[1]!, 'cod_owed', 'Sonic: COD owed', 90_000, 58)],
+    2: [inLine(days[2]!, 'courier_payment', 'PostEx: payout 5512', 412_400, 251), inLine(days[2]!, 'cod_owed', 'PostEx: COD owed', 206_250, 120)],
+    3: [inLine(days[3]!, 'in_transit', 'Sonic: parcels with the courier', 90_000, 61)],
+    4: [inLine(days[4]!, 'cod_owed', 'Sonic: COD owed', 90_000, 55)],
+    5: [inLine(days[5]!, 'in_transit', 'PostEx: parcels with the courier', 90_000, 49)],
+    6: [inLine(days[6]!, 'in_transit', 'Sonic: parcels with the courier', 90_000, 57)],
+  };
   const daily = days.map((day, i) => ({
     day,
     in: money(i === 2 ? 618_650 : 90_000),
@@ -472,7 +491,7 @@ export function demoCashForecast(): CashForecast {
           : i === 5
             ? [{ ...outLine(day, 'Staff salaries (part)', 91_500), kind: 'recurring' as const }]
             : [],
-  }));
+  })).map((d, i) => ({ ...d, lines: [...(ins[i] ?? []), ...d.lines] }));
   return {
     asOf: today,
     to: days[days.length - 1] ?? today,

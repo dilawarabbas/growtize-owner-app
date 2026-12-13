@@ -12,10 +12,10 @@ import { T } from '@/ui/Text';
 import { colors, TOUCH, type Tone } from '@/ui/theme';
 
 type Filter = CompetitorFlag | 'all';
-const FLAGS: Filter[] = ['below_cost', 'below_floor', 'above_market', 'below_market', 'to_review', 'all'];
+const FLAGS: Filter[] = ['below_floor', 'below_cost', 'above_market', 'below_market', 'to_review', 'all'];
 const TILE: Record<Filter, { label: string; color: string; bg: string }> = {
-  below_cost: { label: FLAG_LABEL.below_cost, color: colors.bad, bg: colors.badSofter },
-  below_floor: { label: FLAG_LABEL.below_floor, color: colors.warn, bg: colors.warnSofter },
+  below_floor: { label: FLAG_LABEL.below_floor, color: colors.bad, bg: colors.badSofter },
+  below_cost: { label: FLAG_LABEL.below_cost, color: colors.warn, bg: colors.warnSofter },
   above_market: { label: FLAG_LABEL.above_market, color: colors.fg, bg: colors.surface },
   below_market: { label: FLAG_LABEL.below_market, color: colors.ok, bg: colors.accentSofter },
   to_review: { label: FLAG_LABEL.to_review, color: colors.info, bg: colors.surface },
@@ -30,10 +30,10 @@ function pill(r: MarketRow, filter: Filter): { text: string; tone: Tone } {
   const flags = r.flags;
   const of = (f: CompetitorFlag): { text: string; tone: Tone } => {
     switch (f) {
-      case 'below_cost':
-        return { text: 'Below our cost', tone: 'bad' };
       case 'below_floor':
-        return { text: 'Below floor', tone: 'warn' };
+        return { text: 'Selling at a loss', tone: 'bad' };
+      case 'below_cost':
+        return { text: 'Competitor under cost', tone: 'warn' };
       case 'above_market':
         return { text: 'Above market', tone: 'muted' };
       case 'below_market':
@@ -43,7 +43,7 @@ function pill(r: MarketRow, filter: Filter): { text: string; tone: Tone } {
     }
   };
   if (filter !== 'all' && flags.includes(filter)) return of(filter);
-  const first = (['below_cost', 'below_floor', 'above_market', 'below_market', 'to_review'] as CompetitorFlag[]).find((f) => flags.includes(f));
+  const first = (['below_floor', 'below_cost', 'above_market', 'below_market', 'to_review'] as CompetitorFlag[]).find((f) => flags.includes(f));
   return first ? of(first) : { text: 'At the market', tone: 'muted' };
 }
 
@@ -223,7 +223,7 @@ function MarketItemRow({ r, first, on, onToggle, filter }: { r: MarketRow; first
       </Pressable>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${name}, ${p.text}. Ours ${rs(r.price)}, lowest ${rs(r.advice.lowest)}, median ${rs(r.advice.median)}, suggested ${rs(r.advice.suggested)}${suggestedBelowFloor(r.advice) ? ', below your floor' : ''}. ${gainWords(gain)}.${under ? ` ${under}.` : ''} ${rs(r.sales30.amount)} sold in 30 days. Opens the size.`}
+        accessibilityLabel={`${name}, ${p.text}. Ours ${rs(r.price)}, lowest ${rs(r.advice.lowest)}, median ${rs(r.advice.median)}, suggested ${rs(r.advice.suggested)}${suggestedBelowFloor(r.advice) ? ', below your full cost' : ''}. ${gainWords(gain)}.${under ? ` ${under}.` : ''} ${rs(r.sales30.amount)} sold in 30 days. Opens the size.`}
         onPress={() => router.push({ pathname: '/market/[id]', params: { id: String(r.catalogItemId) } })}
         style={({ pressed }) => [{ flex: 1, paddingVertical: 12, paddingRight: 16, gap: 3 }, pressed && { backgroundColor: colors.surface2 }]}
       >
@@ -240,12 +240,12 @@ function MarketItemRow({ r, first, on, onToggle, filter }: { r: MarketRow; first
           {gain ? `Our cost ${rs(gain.cost)} · ` : 'Our cost not set yet'}
           {gain ? <T v="xs" b tone={gain.amount < 0 ? 'bad' : 'ok'}>{gainText(gain)}</T> : null}
         </T>
-        {under ? <T v="xs" tone="bad">{under}</T> : null}
+        {under ? <T v="xs" tone="warn">{under}</T> : null}
         <Row between>
           <T v="xs" muted>
             {'Suggested '}
             <T v="xs" b tone={suggestedBelowFloor(r.advice) ? 'warn' : 'ok'}>{r.advice.suggested ? rs(r.advice.suggested) : '–'}</T>
-            {suggestedBelowFloor(r.advice) ? <T v="xs" tone="warn">{' · below your floor'}</T> : null}
+            {suggestedBelowFloor(r.advice) ? <T v="xs" tone="warn">{' · below your full cost'}</T> : null}
           </T>
           <T v="xs" muted>{`${rsShort(r.sales30.amount)} in 30 days`}</T>
         </Row>

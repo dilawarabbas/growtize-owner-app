@@ -38,7 +38,7 @@ export default function PaymentsOutScreen() {
       {q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : null}
       {first?.toBook ? (
         <Card kind="amber" tight>
-          <T v="sm" color="#3D2A05">{`${first.toBook} ${first.toBook === 1 ? 'payment was' : 'payments were'} made in the wallet itself and ${first.toBook === 1 ? 'is' : 'are'} still to book.`}</T>
+          <T v="sm" color="#3D2A05">{`${first.toBook} wallet ${first.toBook === 1 ? 'payment is' : 'payments are'} not linked yet to what ${first.toBook === 1 ? 'it' : 'they'} paid.`}</T>
         </Card>
       ) : null}
       {first && !rows.length ? <Empty title="No payments out yet" detail="Payments out of the wallet show here once the wallet's Statement has them." /> : null}
@@ -50,7 +50,7 @@ export default function PaymentsOutScreen() {
         </List>
       ) : null}
       {q.hasNextPage ? <Button title="Show more" kind="secondary" busy={q.isFetchingNextPage} onPress={() => q.fetchNextPage()} /> : null}
-      {first ? <FootNote>Growtize reads the wallet every 3 hours. Payments sent from Growtize book themselves when the wallet pays them.</FootNote> : null}
+      {first ? <FootNote>Growtize reads the wallet every 3 hours. A payment sent from Growtize books itself when the wallet pays it, once it is linked to what it paid.</FootNote> : null}
       {booking ? <BookSheet r={booking} onClose={() => setBooking(null)} /> : null}
     </Screen>
   );
@@ -80,10 +80,13 @@ function PayoutRow({ r, first, onBook }: { r: Payout; first: boolean; onBook: ()
         }
         label={`${r.to}, ${rs(r.amount)}, ${s.text}, ${when}`}
       />
-      {r.state === 'to_book' && r.txnId ? (
+      {/* Growtize books only a payment made in the wallet itself here; one sent from Growtize is refused (logipay.ts bookPayout) */}
+      {r.state === 'to_book' && r.txnId && r.kind === 'outside' ? (
         <Row style={{ paddingHorizontal: 16, paddingBottom: 12, justifyContent: 'flex-end' }}>
           <Button title="Book it" kind="tonal" onPress={onBook} />
         </Row>
+      ) : r.state === 'to_book' && r.kind === 'growtize' ? (
+        <T v="xs" muted style={{ paddingHorizontal: 16, paddingBottom: 12 }}>Link it to what it paid in the portal (Money › LogiPay wallet).</T>
       ) : null}
     </View>
   );
@@ -120,6 +123,7 @@ function BookSheet({ r, onClose }: { r: Payout; onClose: () => void }) {
             {accounts.isPending ? <Loading /> : null}
             {accounts.isError ? <ErrorState error={accounts.error} onRetry={() => accounts.refetch()} /> : null}
             {accounts.data ? <ChoiceChips label="What it paid for" items={accounts.data.bookTo.map((a) => ({ key: a.id, label: a.name }))} value={account} onChange={setAccount} /> : null}
+            <T v="xs" muted>Paid a vendor’s bills? Book it in the portal (Money › LogiPay wallet) and pick the vendor, so the bills are marked paid.</T>
             <Field label="Note" value={memo} onChangeText={setMemo} placeholder="e.g. Bottles for December" maxLength={MEMO_MAX} />
             <ErrorNote error={book.error} />
             <Button title="Book with fingerprint" icon="fingerprint" full busy={book.isPending} disabled={account === null} onPress={() => book.mutate()} />

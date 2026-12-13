@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { getCash, type Cash } from '@/api/money';
 import { count, rs, rsShort, time, toNumber } from '@/lib/format';
+import { moneyNow } from '@/features/money/logic';
 import { ymdToDmy } from '@/features/couriers/util';
 import { RoundIcon } from '@/features/money/ui';
 import { AppBar, Button, Card, ErrorState, Grid, KV, ListRow, Loading, Row, Screen, Stack } from '@/ui/components';
@@ -28,22 +29,24 @@ export default function CashScreen() {
 
 function Body({ d }: { d: Cash }) {
   const w = d.wallet;
-  const walletNow = toNumber(w?.walletBalance);
-  const diff = toNumber(w?.difference);
+  const m = moneyNow(d);
+  const diff = w?.difference == null ? null : toNumber(w.difference);
   return (
     <>
       <Card>
         <T v="eyebrow">{w ? 'Cash, bank and courier wallet' : 'Cash and bank'}</T>
-        <T v="kpiL">{rs(toNumber(d.totals.closing) + walletNow)}</T>
-        {w ? (
+        <T v="kpiL">{rs(m.total)}</T>
+        {w && m.wallet !== null ? (
           <>
             <StackedBar
               height={10}
-              parts={[{ value: toNumber(d.totals.closing), color: colors.accent }, { value: walletNow, color: WALLET_BLUE }]}
-              label={`Cash and bank ${rs(d.totals.closing)}, LogiPay wallet ${rs(walletNow)}`}
+              parts={[{ value: m.cashBank, color: colors.accent }, { value: m.wallet, color: WALLET_BLUE }]}
+              label={`Cash and bank ${rs(m.cashBank)}, LogiPay wallet ${rs(m.wallet)}`}
             />
-            <Legend items={[{ label: `Cash and bank ${rsShort(d.totals.closing)}`, color: colors.accent }, { label: `LogiPay wallet ${rsShort(walletNow)}`, color: WALLET_BLUE }]} />
+            <Legend items={[{ label: `Cash and bank ${rsShort(m.cashBank)}`, color: colors.accent }, { label: `LogiPay wallet ${rsShort(m.wallet)}`, color: WALLET_BLUE }]} />
           </>
+        ) : w ? (
+          <T v="xs" muted>The LogiPay wallet balance is not read yet, so it is not in this total.</T>
         ) : null}
       </Card>
 
@@ -85,18 +88,20 @@ function Body({ d }: { d: Cash }) {
             <Button title="Send money" icon="up" onPress={() => router.push('/money/send')} />
           </Row>
           <Row between>
-            <T v="kpi">{rs(walletNow)}</T>
+            <T v="kpi">{m.wallet === null ? '–' : rs(m.wallet)}</T>
             <T v="xs" muted>in the wallet</T>
           </Row>
           <KV k="The books say" v={rs(w.booksBalance)} />
-          {diff ? (
-            <Card tight kind="amber" onPress={() => router.push({ pathname: '/money/issues', params: { tab: 'courier' } })} label="Wallet differs from the books. Review it">
+          {diff === null ? (
+            <T v="xs" muted>Cannot compare with the books yet: the wallet balance or its account is not set.</T>
+          ) : diff ? (
+            <Card tight kind="amber" label="Wallet differs from the books">
               <Row top gap={8}>
                 <Icon name="alert" size={18} color={colors.warn} />
                 <T v="sm" color="#3D2A05" style={{ flex: 1 }}>
                   {'The wallet shows '}
                   <T v="sm" b color="#3D2A05">{`${rs(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'}`}</T>
-                  {' than the books. Review it in Money › Issues.'}
+                  {' than the books. Usually wallet lines not booked yet: book them in the portal (Money › LogiPay wallet).'}
                 </T>
               </Row>
             </Card>

@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { getSales, getSalesProducts, getSources, type SalesReport, type SourcesReport } from '@/api/numbers';
+import { getToday } from '@/api/owner';
 import type { StoreId } from '@/lib/stores';
 import { count, pct, rs, rsShort, toNumber } from '@/lib/format';
 import { View } from 'react-native';
@@ -32,6 +33,9 @@ export function Sales({ period, store }: Props) {
   const prev = useQuery({ queryKey: ['sales', store, period.key, period.to, 'before'], queryFn: () => getSales(prevRange, 'day_store') });
   const sources = useQuery({ queryKey: ['sales', store, period.key, period.to, 'sources'], queryFn: () => getSources(range) });
   const products = useQuery({ queryKey: ['sales', store, period.key, period.to, 'products'], queryFn: () => getSalesProducts(range) });
+  // Today is compared up to the same hour last week (the Today screen's own answer, shared cache), not with that whole day
+  const today = useQuery({ queryKey: ['today', store], queryFn: () => getToday(store), enabled: period.key === 'today' });
+  const soFar = period.key === 'today' ? (today.data?.sales.sameWeekdayLastWeek ?? null) : null;
 
   return (
     <>
@@ -41,7 +45,7 @@ export function Sales({ period, store }: Props) {
           const p = prev.data;
           return (
             <>
-              <Tiles c={c} p={p} sources={sources.data} period={period} />
+              <Tiles c={c} p={p} sources={sources.data} period={period} soFar={soFar} />
               <ByDay c={c} p={p} period={period} />
             </>
           );
@@ -97,14 +101,18 @@ export function Sales({ period, store }: Props) {
   );
 }
 
-function Tiles({ c, p, sources, period }: { c: SalesReport; p?: SalesReport; sources?: SourcesReport; period: Period }) {
+function Tiles({ c, p, sources, period, soFar }: { c: SalesReport; p?: SalesReport; sources?: SourcesReport; period: Period; soFar: { orders: number; sales: string } | null }) {
   const sales = toNumber(c.total.sales);
   const avg = c.total.orders ? sales / c.total.orders : 0;
-  const pSales = p ? toNumber(p.total.sales) : 0;
-  const pAvg = p && p.total.orders ? pSales / p.total.orders : 0;
-  const dSales = delta(sales, pSales);
-  const dOrders = delta(c.total.orders, p?.total.orders ?? 0);
-  const dAvg = delta(avg, pAvg);
+  // Today: against last week up to this hour; with that not read, no change is shown rather than one against a whole day
+  const before = period.key === 'today' ? soFar : p ? { orders: p.total.orders, sales: p.total.sales } : null;
+  const pSales = before ? toNumber(before.sales) : 0;
+  const pOrders = before?.orders ?? 0;
+  const pAvg = pOrders ? pSales / pOrders : 0;
+  const vs = period.key === 'today' ? 'vs same time last week' : period.vs;
+  const dSales = before ? delta(sales, pSales) : null;
+  const dOrders = before ? delta(c.total.orders, pOrders) : null;
+  const dAvg = before ? delta(avg, pAvg) : null;
   const repeat = sources?.total.repeatRate;
   const tile = (label: string, value: string, sub?: { text: string; tone?: Tone } | null, plain?: string) => (
     <Card tight>
@@ -115,7 +123,7 @@ function Tiles({ c, p, sources, period }: { c: SalesReport; p?: SalesReport; sou
   );
   return (
     <Grid cols={2}>
-      {tile('Sales', rsShort(sales), dSales ? { text: `${dSales.text} ${period.vs}`, tone: dSales.tone } : null)}
+      {tile('Sales', rsShort(sales), dSales ? { text: `${dSales.text} ${vs}`, tone: dSales.tone } : null)}
       {tile('Orders', count(c.total.orders), dOrders)}
       {tile('Average order', rs(avg), dAvg)}
       {tile('Returning customers', repeat === null || repeat === undefined ? '–' : pct(repeat, 0), null, 'of orders')}

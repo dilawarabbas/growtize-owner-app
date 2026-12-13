@@ -1,5 +1,5 @@
-import { advanceLeft, afterPaying, barPct, closeState, countDue, countResult, staffLine, toReceipt, todoCount } from './logic';
-import type { MoneyTodo } from '@/api/money';
+import { advanceLeft, afterPaying, barPct, closeState, countDue, countResult, moneyNow, staffLine, toReceipt, todoCount } from './logic';
+import type { Cash, MoneyTodo } from '@/api/money';
 
 describe('salary advances', () => {
   it('works out what is left of this month’s salary', () => {
@@ -82,5 +82,35 @@ describe('a receipt photo', () => {
   it('refuses what Growtize would refuse: over 5 MB, or not JPG/PNG/WebP', () => {
     expect(toReceipt({ uri: 'x', mimeType: 'image/jpeg', fileSize: 5 * 1024 * 1024 + 1 })).toMatch(/over 5 MB/);
     expect(toReceipt({ uri: 'x', mimeType: 'image/heic' })).toMatch(/JPG, PNG or WebP/);
+  });
+});
+
+describe('the money headline (cash and bank plus the LogiPay wallet)', () => {
+  const row = (accountId: number, closing: string) => ({ accountId, name: `A${accountId}`, opening: closing, in: '0.00', out: '0.00', closing, entries: 0 });
+  const cash = (rows: ReturnType<typeof row>[], wallet: Cash['wallet']): Cash => ({ date: '2026-12-13', rows, totals: { opening: '0.00', in: '0.00', out: '0.00', closing: rows.reduce((a, r) => a + Number(r.closing), 0).toFixed(2), entries: 0 }, wallet });
+  const w = (accountId: number | null, walletBalance: string | null) => ({ accountId, account: 'Courier payouts', walletBalance, booksBalance: '480000.00', difference: walletBalance === null ? null : '0.00', at: null });
+
+  it('adds the wallet when it is not a pay-from account', () => {
+    expect(moneyNow(cash([row(1, '100000.00')], w(9, '486200.00')))).toEqual({ cashBank: 100000, wallet: 486200, total: 586200 });
+  });
+
+  it('counts the wallet once when it is also a pay-from row (its books row is replaced by what LogiPay says)', () => {
+    expect(moneyNow(cash([row(1, '100000.00'), row(9, '480000.00')], w(9, '486200.00')))).toEqual({ cashBank: 100000, wallet: 486200, total: 586200 });
+  });
+
+  it('does not count an unread wallet balance as Rs 0', () => {
+    expect(moneyNow(cash([row(1, '100000.00')], w(9, null)))).toEqual({ cashBank: 100000, wallet: null, total: 100000 });
+    expect(moneyNow(cash([row(1, '100000.00'), row(9, '480000.00')], w(9, null)))).toEqual({ cashBank: 100000, wallet: null, total: 580000 });
+  });
+
+  it('is cash and bank alone without LogiPay', () => {
+    expect(moneyNow(cash([row(1, '100000.00')], null))).toEqual({ cashBank: 100000, wallet: null, total: 100000 });
+  });
+});
+
+describe('cash counts due (growtize-node money/home.ts COUNT_AFTER_DAYS = 3)', () => {
+  it('asks for a count after 3 days or when never counted, as the portal does', () => {
+    const c = (daysAgo: number | null) => ({ accountId: 1, name: 'Cash', lastCountedOn: null, daysAgo });
+    expect([null, 0, 1, 2, 3, 10].map((d) => countDue(c(d)))).toEqual([true, false, false, false, true, true]);
   });
 });

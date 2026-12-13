@@ -61,7 +61,7 @@ function Body({ r }: { r: CompetitorRow }) {
 
       {suggested && suggestedBelowFloor(r.advice) ? (
         <Card kind="amber" tight>
-          <T v="sm" color="#3D2A05">{`The suggested ${rs(suggested)} is below your floor of ${rs(r.advice.floor)}, the lowest price you set to keep your margin. Check it before using it.`}</T>
+          <T v="sm" color="#3D2A05">{`The suggested ${rs(suggested)} is below your full cost of ${rs(r.advice.floor)}: every sale would lose money. Check it before using it.`}</T>
         </Card>
       ) : null}
       {suggested ? (
@@ -140,7 +140,8 @@ function Costs({ r }: { r: CompetitorRow }) {
   const floor = r.advice.floor === null ? null : toNumber(r.advice.floor);
   const gain = profitAtPrice(r.price, r.fullCost)!;
   const loss = gain.amount < 0;
-  const floorLabel = floor === null ? null : floor === full ? 'Floor (full cost: never a loss)' : `Floor (full cost + ${Math.round((floor / full - 1) * 100)}%)`;
+  // the floor is the full cost rounded up to the rupee (growtize-node catalog/competitors.ts): shown only when it differs by a rupee or more
+  const floorLabel = floor === null || floor - full < 1 ? null : 'Lowest price without a loss';
   const rows: Cell[][] = [
     [{ text: 'Goods', muted: true }, { text: r.costs.purchase === null ? '–' : rs(r.costs.purchase) }],
     [{ text: 'Packing', muted: true }, { text: rs(r.costs.packing) }],
@@ -148,7 +149,7 @@ function Costs({ r }: { r: CompetitorRow }) {
     [{ text: 'Full cost', bold: true }, { text: rs(full), bold: true }],
     [{ text: 'Our price' }, { text: rs(r.price) }],
     [
-      { text: `${loss ? 'Loss' : 'Profit'} a sale (${loss ? '−' : ''}${pct(Math.abs(gain.pct))} of our price)`, bold: true, tone: loss ? 'bad' : 'ok' },
+      { text: `${loss ? 'Loss' : 'Profit'} a sale before marketing (${loss ? '−' : ''}${pct(Math.abs(gain.pct))} of our price)`, bold: true, tone: loss ? 'bad' : 'ok' },
       { text: rs(Math.abs(gain.amount)), bold: true, tone: loss ? 'bad' : 'ok' },
     ],
     ...(floorLabel && floor !== null ? [[{ text: floorLabel }, { text: rs(floor) }]] : []),

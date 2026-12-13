@@ -1,4 +1,4 @@
-import type { CourierPayment, Outcome, ParcelStatus } from '@/api/couriers';
+import type { CourierPayment, CourierPaymentOrder, Outcome, ParcelStatus } from '@/api/couriers';
 import { date, rs, time, toNumber } from '@/lib/format';
 import { ApiError } from '@/api/client';
 import type { Tone } from '@/ui/theme';
@@ -198,4 +198,21 @@ export function actionError(e: unknown): string {
   if (e instanceof ApiError && e.code === 'FINGERPRINT_FAILED') return 'Fingerprint not confirmed, try again.';
   if (e instanceof ApiError && e.code === 'NETWORK') return 'No connection. Nothing was changed; try again.';
   return (e as Error | undefined)?.message || 'Something went wrong. Try again.';
+}
+
+/**
+ * A payment's orders as parcels: orders sharing a tracking number are one parcel, whose `courierPaid` (Growtize repeats
+ * the whole parcel's amount on each of its orders) is compared once with the orders' totals (what the courier collects).
+ * `diff` is courierPaid − total in paisa, null when the courier gives no amount. An order with no tracking is its own parcel.
+ */
+export function payoutParcels(orders: CourierPaymentOrder[]): { key: string; orderIds: number[]; total: number; courierPaid: number | null; diff: number | null }[] {
+  const out = new Map<string, { key: string; orderIds: number[]; total: number; courierPaid: number | null; diff: number | null }>();
+  for (const o of orders) {
+    const key = o.tracking ? `t:${o.tracking}` : `o:${o.orderId}`;
+    const g = out.get(key) ?? { key, orderIds: [], total: 0, courierPaid: o.courierPaid === null ? null : decToPaisa(o.courierPaid), diff: null };
+    g.orderIds.push(o.orderId);
+    g.total += decToPaisa(o.total);
+    out.set(key, g);
+  }
+  return [...out.values()].map((g) => ({ ...g, diff: g.courierPaid === null ? null : g.courierPaid - g.total }));
 }

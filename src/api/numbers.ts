@@ -322,7 +322,7 @@ export const getProfitAndLoss = (r: Range) =>
 
 export type CashSureness = 'sure' | 'likely' | 'less_sure';
 export type CashLine = {
-  kind: 'cod_owed' | 'in_transit' | 'bill' | 'po_received' | 'po_ordered' | 'recurring' | 'due' | 'voucher';
+  kind: 'courier_payment' | 'cod_owed' | 'in_transit' | 'bill' | 'po_received' | 'po_ordered' | 'recurring' | 'due' | 'voucher';
   direction: 'in' | 'out';
   day: string;
   lateSince: string | null;
@@ -333,7 +333,7 @@ export type CashLine = {
   expected: boolean;
   sureness: CashSureness;
   why: string;
-  link: { courierAccountId?: number | null; billId?: number; purchaseOrderId?: number; recurringId?: number; dueId?: number; entryId?: number };
+  link: { courierAccountId?: number | null; courierPayoutId?: number; billId?: number; purchaseOrderId?: number; recurringId?: number; dueId?: number; entryId?: number };
 };
 export type CashDay = { day: string; in: string; out: string; balance: string; short: boolean; lines: CashLine[] };
 export type CashForecast = {

@@ -87,7 +87,7 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
             <>
               <Bar value={toNumber(s.month.sales) / target} marker={toNumber(s.month.paceTarget) / target} />
               <T v="xs" b tone={behind > 0 ? 'warn' : 'ok'}>
-                {behind > 0 ? `${rsShort(behind)} behind pace · ${rsShort(s.month.neededPerDay)} needed a day` : 'On pace for the target'}
+                {behind > 0 ? `${rsShort(behind)} behind today’s end-of-day pace · ${rsShort(s.month.neededPerDay)} needed a day` : 'On pace for the target'}
               </T>
             </>
           ) : null}
@@ -121,7 +121,7 @@ function TodayBody({ d }: { d: NonNullable<Awaited<ReturnType<typeof getToday>>>
       </Card>
 
       <Card onPress={() => router.push('/(tabs)/couriers')} label="Couriers">
-        <CardHead title="Couriers · last 30 days" link="Couriers" />
+        <CardHead title="Couriers · this month" link="Couriers" />
         <Grid cols={3}>
           <Stack gap={0}><T v="kpi" tone="ok">{pct(d.couriers.deliveredPct)}</T><T v="xs" muted>delivered</T></Stack>
           <Stack gap={0}><T v="kpi">{pct(d.couriers.returnedPct)}</T><T v="xs" muted>returned</T></Stack>

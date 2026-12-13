@@ -1,8 +1,7 @@
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { getCashForecast, getCodAgeing, type CashForecast, type CashLine } from '@/api/numbers';
-import { getToday } from '@/api/owner';
+import { getCashForecast, type CashForecast, type CashLine } from '@/api/numbers';
 import type { StoreId } from '@/lib/stores';
 import { count, rs, rsShort, toNumber } from '@/lib/format';
 import { Card, Grid, Pill, Row } from '@/ui/components';
@@ -16,11 +15,6 @@ type Props = { store: StoreId | null };
 
 export function Cash({ store }: Props) {
   const forecast = useQuery({ queryKey: ['cash', store, 'forecast'], queryFn: () => getCashForecast(store) });
-  const cod = useQuery({ queryKey: ['cash', store, 'cod-ageing'], queryFn: () => getCodAgeing(store) });
-  // the same query as the Today screen (shared cache): the courier payments expected (every store's: a courier's money
-  // is the company's). Today's answer may say null for it, and for its cash figures (read here from the forecast instead)
-  const today = useQuery({ queryKey: ['today', store], queryFn: () => getToday(store) });
-  const cp = today.data?.courierPayments ?? null;
 
   return (
     <Block q={forecast} title="Cash and bank today">
@@ -28,33 +22,7 @@ export function Cash({ store }: Props) {
         <>
           <Balances f={f} />
           <Forecast f={f} />
-          <Card>
-            <T v="eyebrow">Coming in this week</T>
-            <View>
-              {cp && cp.count ? (
-                <LineRow
-                  first
-                  title="Courier payments expected"
-                  sub={[joinAnd([...new Set(cp.items.map((i) => i.courier))]), cp.count === 1 ? '1 payment' : `${count(cp.count)} payments`, cp.overdue ? `${count(cp.overdue)} overdue` : null].filter(Boolean).join(' · ')}
-                  right={<T v="sm" num b tone="ok">{`+${rs(cp.expectedTotal)}`}</T>}
-                  label={`Courier payments expected: ${rs(cp.expectedTotal)}. Opens courier payments.`}
-                  onPress={() => router.push({ pathname: '/(tabs)/couriers', params: { tab: 'payments' } })}
-                  chevron
-                />
-              ) : null}
-              {cod.data ? (
-                <LineRow
-                  first={!cp?.count}
-                  title="COD delivered, not yet paid out"
-                  sub="expected by each courier's usual days"
-                  right={<T v="sm" num b>{`+${rsShort(cod.data.total.forecast.thisWeek.amount)}`}</T>}
-                  label={`COD delivered, not yet paid out, expected this week: ${rs(cod.data.total.forecast.thisWeek.amount)} from ${count(cod.data.total.forecast.thisWeek.orders)} ${cod.data.total.forecast.thisWeek.orders === 1 ? 'order' : 'orders'}`}
-                />
-              ) : cod.isError ? (
-                <T v="xs" muted>COD collection could not be read.</T>
-              ) : null}
-            </View>
-          </Card>
+          <ComingIn f={f} />
           <GoingOut f={f} />
         </>
       )}
@@ -62,9 +30,52 @@ export function Cash({ store }: Props) {
   );
 }
 
-function joinAnd(xs: string[]): string {
-  if (xs.length <= 1) return xs[0] ?? '';
-  return `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
+/** The forecast's money coming in, by kind. Courier payments already listed are not in COD owed (the server leaves them out). */
+const IN_KINDS: { kind: CashLine['kind']; title: string; sub: string }[] = [
+  { kind: 'courier_payment', title: 'Courier payments expected', sub: 'the courier says it paid; not marked received yet' },
+  { kind: 'cod_owed', title: 'COD delivered, not yet paid out', sub: "expected by each courier's usual days" },
+  { kind: 'in_transit', title: 'COD parcels with the courier', sub: 'if delivered, by the usual days' },
+];
+
+/** Money coming in over the same 7 days as Going out, from the forecast's own lines, so nothing is counted twice. */
+export function comingIn(f: CashForecast) {
+  const lines = f.daily.slice(0, 7).flatMap((d) => d.lines.filter((l) => l.direction === 'in'));
+  const sum = (ls: CashLine[]) => ls.reduce((a, l) => a + toNumber(l.amount), 0);
+  const groups = IN_KINDS.map((g) => {
+    const ls = lines.filter((l) => l.kind === g.kind);
+    return { ...g, amount: sum(ls), orders: ls.reduce((a, l) => a + (l.orders ?? 0), 0), n: ls.length };
+  }).filter((g) => g.n > 0);
+  const other = lines.filter((l) => !IN_KINDS.some((g) => g.kind === l.kind));
+  return { groups, other: sum(other), total: sum(lines) };
+}
+
+function ComingIn({ f }: { f: CashForecast }) {
+  const c = comingIn(f);
+  return (
+    <Card>
+      <T v="eyebrow">Coming in, next 7 days</T>
+      {c.total ? (
+        <View>
+          {c.groups.map((g, i) => (
+            <LineRow
+              key={g.kind}
+              first={i === 0}
+              title={g.title}
+              sub={[g.sub, g.orders ? `${count(g.orders)} ${g.orders === 1 ? 'order' : 'orders'}` : null].filter(Boolean).join(' · ')}
+              right={<T v="sm" num b tone="ok">{`+${rs(g.amount)}`}</T>}
+              label={`${g.title}: ${rs(g.amount)}${g.kind === 'courier_payment' ? '. Opens courier payments.' : ''}`}
+              onPress={g.kind === 'courier_payment' ? () => router.push({ pathname: '/(tabs)/couriers', params: { tab: 'payments' } }) : undefined}
+              chevron={g.kind === 'courier_payment'}
+            />
+          ))}
+          {c.other ? <LineRow first={!c.groups.length} title="Other money in" sub="recurring and posted vouchers" right={<T v="sm" num b tone="ok">{`+${rs(c.other)}`}</T>} label={`Other money in: ${rs(c.other)}`} /> : null}
+          <LineRow title="Total" right={<T v="sm" num b>{`+${rs(c.total)}`}</T>} label={`Total coming in, next 7 days: ${rs(c.total)}`} />
+        </View>
+      ) : (
+        <T v="sm" muted>Nothing expected in the next 7 days.</T>
+      )}
+    </Card>
+  );
 }
 
 function Balances({ f }: { f: CashForecast }) {
@@ -128,8 +139,8 @@ function GoingOut({ f }: { f: CashForecast }) {
   ];
   return (
     <Card>
-      <T v="eyebrow">Going out this week</T>
-      {lines.length || total ? <Table rows={rows} totalRow label="Money going out this week" /> : <T v="sm" muted>Nothing falls due this week.</T>}
+      <T v="eyebrow">Going out, next 7 days</T>
+      {lines.length || total ? <Table rows={rows} totalRow label="Money going out, next 7 days" /> : <T v="sm" muted>Nothing falls due in the next 7 days.</T>}
     </Card>
   );
 }

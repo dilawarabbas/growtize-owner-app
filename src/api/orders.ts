@@ -45,6 +45,8 @@ export type OrderPage = {
   customer: { id: number | null; name: string | null; phone: string | null; email: string | null; address: string | null; city: string | null };
   booking: { requested: boolean; courierAccountId: number | null; courierName: string | null; trackingNo: string | null };
   refund: { requested: string | null; refunded: boolean };
+  /** paid before delivery against a COD order (part payments, migration 537): the courier collects the total less this; optional for an older server */
+  paidAhead?: string;
   flags: { sold: boolean; returnedByCourier: boolean; returnReceived: boolean; historyBeforeImport: boolean; replacementOf: number | null };
   lines: {
     id: number;

@@ -6,7 +6,7 @@ import { date, dayLine, rsShort, toNumber } from '@/lib/format';
 import { Button, Card, CardHead, Pill, Row, Sheet, Stack } from '@/ui/components';
 import { T } from '@/ui/Text';
 import { colors } from '@/ui/theme';
-import { countDue, todoCount } from './logic';
+import { countDue, moneyNow, todoCount } from './logic';
 import { ActionTile, TileRow } from './ui';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -153,17 +153,18 @@ export function CashPositionCard({ forecast }: { forecast: Forecast }) {
           <T v="kpi">{rsShort(forecast.total)}</T>
           {pill}
         </Row>
-        <T v="sm" muted>{`In cash and bank · bills due this week ${rsShort(forecast.billsDueThisWeek)}`}</T>
+        <T v="sm" muted>{`In cash and bank · supplier bills, next 7 days ${rsShort(forecast.billsDueThisWeek)}`}</T>
       </Card>
     );
   }
-  const wallet = toNumber(c.wallet?.walletBalance);
-  const parts = [`Cash and bank ${rsShort(c.totals.closing)}`, c.wallet ? `LogiPay wallet ${rsShort(wallet)}` : null, forecast ? `bills due this week ${rsShort(forecast.billsDueThisWeek)}` : null].filter(Boolean);
+  const m = moneyNow(c);
+  const walletText = !c.wallet ? null : m.wallet === null ? 'LogiPay wallet not read yet' : `LogiPay wallet ${rsShort(m.wallet)}`;
+  const parts = [`Cash and bank ${rsShort(m.cashBank)}`, walletText, forecast ? `supplier bills, next 7 days ${rsShort(forecast.billsDueThisWeek)}` : null].filter(Boolean);
   return (
     <Card onPress={() => router.push('/money/cash')} label="Cash position. Details">
       <CardHead title="Cash position" link="Details" />
       <Row between>
-        <T v="kpi">{rsShort(toNumber(c.totals.closing) + wallet)}</T>
+        <T v="kpi">{rsShort(m.total)}</T>
         {pill}
       </Row>
       <T v="sm" muted>{parts.join(' · ')}</T>

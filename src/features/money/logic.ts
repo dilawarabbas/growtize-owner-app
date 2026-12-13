@@ -1,4 +1,5 @@
-import type { DueBucket, IssueFilter, IssueState, MonthCheck, MoneyTodo, ReceiptFile } from '@/api/money';
+import type { Cash, DueBucket, IssueFilter, IssueState, MonthCheck, MoneyTodo, ReceiptFile } from '@/api/money';
+import { toNumber } from '@/lib/format';
 import type { Tone } from '@/ui/theme';
 import { REASON_MAX, REASON_MIN, RECEIPT_MAX_BYTES, RECEIPT_TYPES } from '@/api/money';
 
@@ -57,8 +58,24 @@ export const ISSUE_STATE: Record<IssueState, { label: string; tone: Tone }> = {
   not_issue: { label: 'Not an issue', tone: 'muted' },
 };
 
-/** A cash account is due a count when it has never been counted or was last counted before today. */
-export const countDue = (c: MoneyTodo['cashCounts'][number]) => c.daysAgo === null || c.daysAgo > 0;
+/** Days without a count before a cash account is asked to be counted (growtize-node money/home.ts COUNT_AFTER_DAYS). */
+export const COUNT_AFTER_DAYS = 3;
+
+/** A cash account is due a count when it has never been counted or not for COUNT_AFTER_DAYS days, as the portal asks. */
+export const countDue = (c: MoneyTodo['cashCounts'][number]) => c.daysAgo === null || c.daysAgo >= COUNT_AFTER_DAYS;
+
+/**
+ * The money headline: cash and bank (the pay-from accounts) plus the LogiPay wallet as LogiPay reads it. When the wallet's
+ * account is itself a pay-from row, LogiPay's balance takes the place of that books row (not added on top: counted twice).
+ * A wallet balance not read yet (null) is not counted as Rs 0: the books row stays, or nothing is added.
+ */
+export function moneyNow(c: Cash): { cashBank: number; wallet: number | null; total: number } {
+  const id = c.wallet?.accountId ?? null;
+  const walletRow = id === null ? undefined : c.rows.find((r) => r.accountId === id);
+  const cashBank = toNumber(c.totals.closing) - (walletRow ? toNumber(walletRow.closing) : 0);
+  const wallet = c.wallet?.walletBalance == null ? null : toNumber(c.wallet.walletBalance);
+  return { cashBank, wallet, total: cashBank + (wallet ?? (walletRow ? toNumber(walletRow.closing) : 0)) };
+}
 
 /** What needs the owner in the books: issues for them, a month to close, dues overdue or this week, cash to count. */
 export function todoCount(t: MoneyTodo): number {
