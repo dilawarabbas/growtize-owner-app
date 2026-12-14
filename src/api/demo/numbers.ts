@@ -411,7 +411,7 @@ function figures(orders: number, delivered: number, contribution: number): Reali
     contribution: money(contribution),
     perOrder: orders ? money(contribution / orders) : null,
     marginPercent: 12.3,
-    estimates: { cost_today_price: 0, courier_estimate: Math.round(orders * 0.16), return_estimate: 0, return_not_received: 0, packing_gap: 0 },
+    estimates: { cost_today_price: 0, courier_estimate: Math.round(orders * 0.16), return_estimate: 0, return_not_received: Math.round(cameBack * 0.12), packing_gap: 0 },
     known: { courierCharges: Math.round(orders * 0.84), returnCost: cameBack },
   };
 }
@@ -437,13 +437,14 @@ export function demoRealisedProfit(query: Query): RealisedSummary {
     more: false,
     losses: groups.filter((g) => g.losing).map((g) => ({ key: g.key, name: g.name, orders: g.orders, contribution: g.contribution, perOrder: g.perOrder ?? '0.00' })),
     lossMinOrders: 3,
-    coverage: { orders: total.orders, missingCost: 0, productCost: { recorded: total.orders, estimate: 0 }, courierCharges: { recorded: Math.round(total.orders * 0.84), estimate: Math.round(total.orders * 0.16), unknown: 0 }, returnCost: { recorded: total.cameBack, estimate: 0, unknown: 0 }, packing: { estimate: total.orders, unknown: 0 }, returnNotReceived: 0 },
+    coverage: { orders: total.orders, missingCost: 0, productCost: { recorded: total.orders, estimate: 0 }, courierCharges: { recorded: Math.round(total.orders * 0.84), estimate: Math.round(total.orders * 0.16), unknown: 0 }, returnCost: { recorded: total.cameBack, estimate: 0, unknown: 0 }, packing: { estimate: total.orders, unknown: 0 }, returnNotReceived: total.estimates.return_not_received },
     left: { missingCost: 0, notFinished: 520 },
     shipmentCost: '205.00',
     shipmentCostSet: true,
     costBasis: 'stock_value',
     stockValueStartedOn: '2026-07-01',
     paymentFeesKept: true,
+    contributionBasis: 'before_marketing',
     stores: STORES,
   };
 }

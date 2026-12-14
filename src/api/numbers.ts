@@ -176,6 +176,9 @@ export type RealisedFigures = {
   withholding: string;
   /** points the orders earn, at the store's point value */
   pointsCost: string;
+  /** the cost of returned goods received back in good shape (not in productCost) */
+  returnRecovered?: string;
+  /** before marketing (Growtize #247) */
   contribution: string;
   perOrder: string | null;
   marginPercent: number | null;
@@ -210,6 +213,7 @@ export type RealisedSummary = {
   costBasis: string;
   stockValueStartedOn: string | null;
   paymentFeesKept: true;
+  contributionBasis?: 'before_marketing';
   stores: StoreRef[];
 };
 

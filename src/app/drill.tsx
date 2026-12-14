@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { getIntelOrders, getRealisedOrders, paymentLabel, stateLabel, stateTone, type IntelQuery, type RealisedOrder, type RealisedQuery } from '@/api/orders';
+import { getIntelOrders, getRealisedOrders, paymentLabel, realisedOutcome, stateLabel, stateTone, type IntelQuery, type RealisedOrder, type RealisedQuery } from '@/api/orders';
 import { count, date, rs, toNumber } from '@/lib/format';
 import { AppBar, Button, Chip, ChipRow, Empty, ErrorState, List, ListRow, Loading, Pill, Row, Screen, Stack } from '@/ui/components';
 import { T } from '@/ui/Text';
@@ -22,23 +22,26 @@ type Line = { id: number; no: string; placed: string; what: string; result: stri
 
 const dayMonth = (iso: string) => date(iso).slice(0, 5);
 
-const OUTCOME: Record<RealisedOrder['outcome'], { label: string; tone: Tone; note: string }> = {
+const OUTCOME: Record<ReturnType<typeof realisedOutcome>, { label: string; tone: Tone; note: string }> = {
   delivered: { label: 'Delivered', tone: 'ok', note: '' },
   returned: { label: 'Came back', tone: 'bad', note: ' · came back' },
+  // its goods count as a loss until the parcel is received back
+  not_received: { label: 'Not received yet', tone: 'warn', note: ' · coming back, counted as a loss for now' },
   lost: { label: 'Lost', tone: 'bad', note: ' · lost' },
 };
 
 function realisedLine(r: RealisedOrder): Line {
   const c = r.contribution === null ? null : toNumber(r.contribution);
+  const o = OUTCOME[realisedOutcome(r)];
   return {
     id: r.id,
     no: r.orderNo ?? `#${r.id}`,
     placed: dayMonth(r.placedAt),
-    what: `${r.paymentMethod ? `${paymentLabel(r.paymentMethod)} ` : ''}${rs(r.revenue)}${OUTCOME[r.outcome].note}`,
+    what: `${r.paymentMethod ? `${paymentLabel(r.paymentMethod)} ` : ''}${rs(r.revenue)}${o.note}`,
     result: c === null ? 'cost unknown' : c > 0 ? `+${rs(c)}` : rs(c),
     resultTone: c === null ? undefined : c < 0 ? 'bad' : 'ok',
-    status: OUTCOME[r.outcome].label,
-    statusTone: OUTCOME[r.outcome].tone,
+    status: o.label,
+    statusTone: o.tone,
   };
 }
 

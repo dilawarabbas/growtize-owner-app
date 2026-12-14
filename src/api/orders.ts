@@ -126,11 +126,18 @@ export type RealisedOrder = {
   city: string | null;
   courierName: string;
   revenue: string;
-  /** what the order earned after every cost; null when a line has no cost */
+  /** what the order earned after every cost, before marketing; null when a line has no cost */
   contribution: string | null;
   marginPercent: number | null;
   paymentMethod?: string;
+  /** a return not received back yet: its goods count as a loss until it is (Growtize #247) */
+  provisional?: boolean;
 };
+
+/** what happened to the order, telling a return not received yet apart from one received */
+export function realisedOutcome(r: RealisedOrder): RealisedOrder['outcome'] | 'not_received' {
+  return r.provisional ? 'not_received' : r.outcome;
+}
 
 export type RealisedOrders = { rows: RealisedOrder[]; total: number; offset: number; page: number };
 
