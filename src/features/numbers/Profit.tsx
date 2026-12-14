@@ -35,7 +35,7 @@ export function Profit({ period, store }: Props) {
       <Block q={months} title="Net profit by month">
         {(d) => <ByMonth d={d} />}
       </Block>
-      <Block q={realised} title="What finished orders really earned">
+      <Block q={realised} title="What finished orders earned before marketing">
         {(d) => (
           <>
             <Earned d={d} />
@@ -100,8 +100,9 @@ export function earnedNote(d: RealisedSummary): string {
   const parts = [`${count(d.total.orders)} finished orders`];
   if (d.left.missingCost) parts.push(`${count(d.left.missingCost)} left out: a product has no cost`);
   if (d.left.notFinished) parts.push(`${count(d.left.notFinished)} still on the way are not counted`);
+  if (d.coverage.returnNotReceived) parts.push(`${count(d.coverage.returnNotReceived)} came back but are not received yet: their goods count as a loss until they are`);
   const ship = d.shipmentCostSet ? '' : ' No shipment cost is set in Settings › Costing, so courier charges the courier has not reported count as Rs 0.';
-  return `After goods, packing, courier, returns, refunds, payment fees and points. ${parts.join('; ')}.${ship}`;
+  return `Before marketing. After goods, packing, courier, returns, refunds, payment fees and points. ${parts.join('; ')}.${ship}`;
 }
 
 function Earned({ d }: { d: RealisedSummary }) {
@@ -109,7 +110,7 @@ function Earned({ d }: { d: RealisedSummary }) {
   const perReturn = t.cameBack ? toNumber(t.returnCost) / t.cameBack : null;
   return (
     <Card>
-      <T v="eyebrow">What finished orders really earned</T>
+      <T v="eyebrow">What finished orders earned before marketing</T>
       <Grid cols={2}>
         <Tile label="Per finished order" value={t.perOrder === null ? '–' : rs(t.perOrder)} />
         <Tile label="Cost per parcel back" value={perReturn === null ? '–' : rs(-perReturn)} />

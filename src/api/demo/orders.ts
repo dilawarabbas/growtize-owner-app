@@ -108,6 +108,8 @@ const realised: RealisedOrder[] = raw.map(([no, placed, pay, revenue, contributi
   revenue: `${revenue}.00`,
   contribution,
   marginPercent: Math.round((Number(contribution) / revenue) * 1000) / 10,
+  // the newest return is still on its way back: a loss until received
+  provisional: outcome === 'returned' && i === 0,
 }));
 
 export function demoRealisedOrders(q: Record<string, unknown>): RealisedOrders {

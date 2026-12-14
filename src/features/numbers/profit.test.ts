@@ -5,6 +5,7 @@ const base = (over: Partial<RealisedSummary> = {}): RealisedSummary =>
   ({
     total: { orders: 120 },
     left: { missingCost: 0, notFinished: 0 },
+    coverage: { returnNotReceived: 0 },
     shipmentCost: '0.00',
     shipmentCostSet: true,
     ...over,
@@ -23,5 +24,14 @@ describe('earnedNote', () => {
   it('warns when no shipment cost is set', () => {
     expect(earnedNote(base({ shipmentCostSet: false }))).toContain('No shipment cost is set');
     expect(earnedNote(base())).not.toContain('No shipment cost');
+  });
+  it('says the figure is before marketing', () => {
+    expect(earnedNote(base())).toMatch(/^Before marketing\./);
+  });
+  it('says parcels not received back yet count as a loss', () => {
+    expect(earnedNote(base({ coverage: { returnNotReceived: 4 } } as Partial<RealisedSummary>))).toContain(
+      '4 came back but are not received yet: their goods count as a loss until they are',
+    );
+    expect(earnedNote(base())).not.toContain('not received');
   });
 });
